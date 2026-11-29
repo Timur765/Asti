@@ -39,22 +39,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       <p class="eyebrow">${esc(ext ? 'Pinduoduo' : catName(p.category))}</p>
       <h1>${esc(p.name)}</h1>
       ${priceHtml(p)}
+      <p class="delivery-copy">Доставка в ваш город — стоимость и срок уточним до оплаты.</p>
       <div class="st st--${av}">${esc(stLabel)}</div>
-      ${ext ? '<div class="note"><b>Фото и характеристики уточняются.</b><br>Напишите нам в Telegram — менеджер уточнит наличие, цену, размеры и сроки.</div>' : ''}
       ${p.description && !(ext && /уточняются\.?$/i.test(p.description.trim())) ? `<div class="desc">${esc(p.description)}</div>` : '<div style="height:18px"></div>'}
-      ${ext ? '' : `<div class="opts">
+      <div class="opts">
         ${colors.length ? `<div class="opt-row"><h4>Цвет <span id="cName">${esc(color)}</span></h4><div class="cols" id="colors">${colors.map((c, i) => `<button type="button" class="col ${i ? '' : 'on'}" data-c="${esc(c.name)}" title="${esc(c.name)}" aria-label="${esc(c.name)}" style="background:${(/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : '#ccc')}"></button>`).join('')}</div></div>` : ''}
         ${sizes.length ? `<div class="opt-row" id="sizeRow"><h4>Размер <span id="sName">выберите</span></h4><div class="szs" id="sizes">${sizes.map((s) => `<button type="button" class="sz" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
         <div class="opt-row"><h4>Количество</h4><div class="qty"><button type="button" id="qm" aria-label="Меньше">−</button><output id="qv">1</output><button type="button" id="qp" aria-label="Больше">+</button></div></div>
-      </div>`}
-      <div class="buy">
-        ${ext
-          ? `<a class="btn" id="askTg" href="${TG}" target="_blank" rel="noopener">Уточнить в Telegram</a>
-             ${p.external_url && /^https:\/\//i.test(p.external_url) ? `<a class="btn btn--line" href="${esc(p.external_url)}" target="_blank" rel="noopener nofollow">Открыть на Pinduoduo</a>` : ''}`
-          : av === 'out'
-            ? `<button class="btn" disabled>Нет в наличии</button><a class="btn btn--line" href="${TG}" target="_blank" rel="noopener">Узнать о поступлении</a>`
-            : `<button class="btn" id="buy">${av === 'preorder' ? 'Оформить предзаказ' : 'Заказать'}</button><button class="btn btn--line" id="add">Добавить в корзину</button>`}
+        ${!sizes.length && ext ? '<label class="fld"><span>Желаемый размер (если нужен)</span><input id="desiredSize" maxlength="100" placeholder="Например, L"></label>' : ''}
+        ${/куртк|пуховик|jacket/i.test(p.name + ' ' + p.category) ? `<details class="jacket-fit"><summary>Замеры в см</summary><p>${esc((p.description || '').split(/\n/).filter(line => /(?:ширина|длина|рукав|обхват)/i.test(line) && /\d/.test(line)).join(' · ') || 'Оставьте заявку и укажите размер. Уточним ширину по груди, длину куртки и рукава для выбранного размера.')}</p></details>` : ''}
       </div>
+      <div class="buy">
+        ${av === 'out'
+            ? `<button class="btn" disabled>Нет в наличии</button><a class="btn btn--line" href="${TG}" target="_blank" rel="noopener">Узнать о поступлении</a>`
+            : `<button class="btn" id="buy">Уточнить наличие</button><button class="btn btn--line" id="add">Добавить в корзину</button>`}
+      </div>
+      ${av !== 'out' ? '<p class="delivery-copy">Заявка без предоплаты. Подтвердим наличие и итоговую сумму с доставкой.</p>' : ''}
+      ${ext && /^https:\/\//i.test(p.external_url || '') ? `<a class="back" href="${esc(p.external_url)}" target="_blank" rel="noopener nofollow">Карточка поставщика</a>` : ''}
     </div></div>`;
 
   // галерея
@@ -80,6 +81,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if ($('#qm')) { $('#qm').onclick = () => setQty(qty - 1); $('#qp').onclick = () => { if (qty >= max) toast('Больше нет в наличии'); setQty(qty + 1); }; }
 
   function validate() {
+    if ($('#desiredSize')) size = $('#desiredSize').value.trim();
     if (sizes.length && !size) {
       const row = $('#sizeRow'); row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake');
       row.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('Выберите размер'); return false;
@@ -88,11 +90,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if ($('#add')) $('#add').onclick = () => { if (!validate()) return; if (cartAdd(p, size, color, qty)) toast('Добавлено в корзину'); };
   if ($('#buy')) $('#buy').onclick = () => { if (!validate()) return; if (cartAdd(p, size, color, qty)) openDrawer('checkout'); };
-  if ($('#askTg')) $('#askTg').addEventListener('click', () => {
-    const t = `Здравствуйте! Интересует «${p.name}». Уточните, пожалуйста, фото, характеристики, цену и сроки.`;
-    if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Текст сообщения скопирован — вставьте его в чат')).catch(() => {});
-  });
-
   // похожие
   const rel = all.filter((x) => x.id !== p.id && (ext ? x.is_external : x.category === p.category && !x.is_external)).slice(0, 4);
   if (rel.length) { $('#relWrap').hidden = false; $('#rel').innerHTML = rel.map(cardHtml).join(''); }

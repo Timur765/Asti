@@ -245,16 +245,16 @@
           <label class="fld"><span>Имя *</span><input name="name" autocomplete="name" required maxlength="80" value="${esc(saved.name)}"></label>
           <label class="fld"><span>Телефон *</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="30" placeholder="+7" value="${esc(saved.phone)}"></label>
           <label class="fld"><span>Telegram (необязательно)</span><input name="telegram" maxlength="40" placeholder="@username" value="${esc(saved.telegram)}"></label>
-          <label class="fld"><span>Город и адрес доставки *</span><textarea name="address" rows="2" required maxlength="300" autocomplete="street-address">${esc(saved.address)}</textarea></label>
+          <label class="fld"><span>Город доставки *</span><textarea name="address" rows="2" required maxlength="300" autocomplete="address-level2">${esc(saved.address)}</textarea></label>
           <label class="fld"><span>Комментарий</span><textarea name="comment" rows="2" maxlength="500"></textarea></label>
           <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
           <label class="opt"><input type="checkbox" name="consent" required> Согласен(-на) на обработку данных для заказа. <a href="privacy.html" target="_blank" rel="noopener">Подробнее</a></label>
           <p class="err" id="coErr" role="alert"></p>
         </form>
-        <p style="font-size:12px;color:#777;margin:6px 0 14px">Нажимая «Отправить заказ», вы соглашаетесь на обработку указанных данных для связи по заказу. Менеджер свяжется с вами в Telegram или по телефону для подтверждения наличия, оплаты и доставки.</p>`;
+        <p style="font-size:12px;color:#777;margin:6px 0 14px">Нажимая «Отправить заявку», вы соглашаетесь на обработку указанных данных для связи по заказу. Менеджер свяжется с вами в Telegram или по телефону для подтверждения наличия, оплаты и доставки.</p>`;
       const t = totals(c);
       ft.innerHTML = `<div class="sum"><span>Итого</span><span>${money(t.sum)}${t.unpriced ? `<small>+ ${t.unpriced} поз. с уточняемой ценой</small>` : ''}</span></div>
-        <button class="btn btn--block" id="coSend">Отправить заказ</button>`;
+        <button class="btn btn--block" id="coSend">Отправить заявку</button>`;
     } else if (view === 'done') {
       title.textContent = 'Заказ отправлен';
       body.innerHTML = `<div class="msg"><b>Спасибо!</b><p>Заказ №${esc(doneNumber)} отправлен в Telegram магазина. Мы свяжемся с вами для подтверждения.</p><button class="btn btn--line" data-close>Продолжить покупки</button></div>`;
@@ -279,7 +279,7 @@
     err.textContent = '';
     if (!f.name) return (err.textContent = 'Укажите имя.');
     if (f.phone.replace(/\D/g, '').length < 7) return (err.textContent = 'Укажите корректный телефон.');
-    if (!f.address) return (err.textContent = 'Укажите город и адрес доставки.');
+    if (!f.address) return (err.textContent = 'Укажите город доставки.');
     if (fd.consent !== 'on') return (err.textContent = 'Подтвердите согласие на обработку данных.');
     const c = cartGet();
     lastOrderText = orderText(c, f);
@@ -293,13 +293,13 @@
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) { doneNumber = j.number; cartSet([]); view = 'done'; renderDrawer(); return; }
       if (r.status === 409 || r.status === 400) {
-        btn.disabled = false; btn.textContent = 'Отправить заказ';
+        btn.disabled = false; btn.textContent = 'Отправить заявку';
         const m = { out_of_stock: `«${j.name || 'Товар'}» закончился.`, not_enough_stock: `Для «${j.name || 'товара'}» доступно только ${j.stock} шт.`, product_unavailable: 'Один из товаров больше недоступен.', size_required: `Выберите размер для «${j.name || 'товара'}».`, color_required: 'Проверьте цвет товара.', consent_required: 'Подтвердите согласие.', order_too_large: 'Разделите заказ на несколько заявок.', invalid_item: 'Проверьте количество товаров.' };
         err.textContent = m[j.error] || 'Проверьте данные заказа.';
         syncCart(); return;
       }
       throw new Error('send_failed');
-    } catch (e) { btn.disabled = false; btn.textContent = 'Отправить заказ'; err.textContent = 'Не удалось подтвердить отправку. Перед повтором уточните у менеджера в Telegram, получен ли заказ.'; }
+    } catch (e) { btn.disabled = false; btn.textContent = 'Отправить заявку'; err.textContent = 'Не удалось подтвердить отправку. Перед повтором уточните у менеджера в Telegram, получен ли заказ.'; }
   }
   document.addEventListener('click', (e) => {
     if (!drawerOpen) return;
