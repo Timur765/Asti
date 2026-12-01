@@ -179,7 +179,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('#crows').innerHTML = E.colors.map((c, i) => `<div class="crow"><input type="text" data-cn="${i}" value="${esc(c.name)}" placeholder="Название цвета"><input type="color" data-ch="${i}" value="${/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : '#111111'}"><button type="button" data-cx="${i}" aria-label="Удалить">×</button></div>`).join('');
   }
   function renderImgs() {
-    $('#imgs').innerHTML = E.images.map((u, i) => `<div><img src="${esc(u)}" alt="">${i === 0 ? '<b>Главное</b>' : ''}<span class="ctl">${i > 0 ? `<button type="button" data-main="${i}" title="Сделать главным">★</button>` : ''}<button type="button" data-ix="${i}" title="Убрать">×</button></span></div>`).join('') +
+    $('#imgs').innerHTML = E.images.map((u, i) => `<section><div><img src="${esc(u)}" alt="">${i === 0 ? '<b>Главное</b>' : ''}<span class="ctl">${i > 0 ? `<button type="button" data-main="${i}" title="Сделать главным">★</button>` : ''}<button type="button" data-ix="${i}" title="Убрать">×</button></span></div>${E.colors.length > 1 ? `<select style="width:100%" data-photo-color="${i}" aria-label="Цвет фото ${i + 1}"><option value="">Общее фото</option>${E.colors.map((c, n) => `<option value="${n}" ${c.images?.includes(u) ? 'selected' : ''}>${esc(c.name || 'Новый цвет')}</option>`).join('')}</select>` : ''}</section>`).join('') +
       (E.busy ? `<div class="up">Загрузка… ${E.busy}</div>` : '');
   }
   async function closeEditor(saved) {
@@ -192,8 +192,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target.closest('[data-x]')) return closeEditor(false);
     const t = e.target;
     if (t.dataset.preset !== undefined && t.closest('.presets')) { dlg.querySelector('[name=sizes]').value = t.dataset.preset.split(',').filter(Boolean).join(', '); }
-    if (t.closest('[data-addcolor]')) { E.colors.push({ name: '', hex: '#111111' }); renderColors(); }
-    const cx = t.closest('[data-cx]'); if (cx) { E.colors.splice(+cx.dataset.cx, 1); renderColors(); }
+    if (t.closest('[data-addcolor]')) { E.colors.push({ name: '', hex: '#111111' }); renderColors(); renderImgs(); }
+    const cx = t.closest('[data-cx]'); if (cx) { E.colors.splice(+cx.dataset.cx, 1); renderColors(); renderImgs(); }
     const ix = t.closest('[data-ix]'); if (ix) { E.images.splice(+ix.dataset.ix, 1); renderImgs(); }
     const mn = t.closest('[data-main]'); if (mn) { const [im] = E.images.splice(+mn.dataset.main, 1); E.images.unshift(im); renderImgs(); }
   });
@@ -202,6 +202,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target.dataset.ch !== undefined) E.colors[+e.target.dataset.ch].hex = e.target.value;
   });
   dlg.addEventListener('change', async (e) => {
+    if (e.target.dataset.cn !== undefined) renderImgs();
+    if (e.target.dataset.photoColor !== undefined) {
+      const url = E.images[Number(e.target.dataset.photoColor)];
+      E.colors.forEach((c, index) => {
+        c.images = (c.images || []).filter(image => image !== url);
+        if (String(index) === e.target.value) c.images.push(url);
+      });
+    }
     if (e.target.name === 'is_external') $('#extUrl').hidden = !e.target.checked;
     if (e.target.id === 'file') {
       const files = [...e.target.files]; e.target.value = '';
@@ -222,7 +230,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (E.busy) return (err.textContent = 'Дождитесь окончания загрузки фото.');
     const num = (k) => { const s = String(f.get(k) ?? '').trim(); return s === '' ? null : Math.max(0, Math.round(+s)); };
     const sizes = [...new Set(String(f.get('sizes')).replace(/ONE\s+SIZE/gi,'ONE_SIZE').split(/[\s,;]+/).map((s) => s.trim().toUpperCase().replace(/^ONE_SIZE$/, 'ONE SIZE')).filter(Boolean))];
-    const colors = E.colors.map((c) => ({ name: c.name.trim(), hex: c.hex })).filter((c) => c.name);
+    const colors = E.colors.map((c) => ({ ...c, name: c.name.trim(), images: (c.images || []).filter(url => E.images.includes(url)) })).filter((c) => c.name);
     const isExt = f.get('is_external') === 'on';
     const url = String(f.get('external_url') || '').trim();
     if (isExt && url && !/^https:\/\//i.test(url)) return (err.textContent = 'Введите HTTPS-ссылку на товар.');
