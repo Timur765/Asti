@@ -258,3 +258,15 @@ test('fixed tariff snapshots calculate delivery by weight and preserve unknown v
  assert.equal(weightGrams('0,125'),125);assert.throws(()=>weightGrams('-1'));assert.throws(()=>weightGrams('0'));
  assert.equal(deliveryCalc(d.items,null),null);
 });
+
+test('preorder financial forecast excludes archives and tracks unknown costs separately',()=>{
+ const document={querySelector(){return {addEventListener(){}}}},window={};
+ vm.runInNewContext(read('js/asti-os-preorders.js'),{document,window});
+ const {createData,financeForecast}=window.ASTIPreorders;
+ const input={client:'Тест',items:[{name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',qty:'2',rub:'3000',cny:'70',weight:'0.6'}],rate:'13',tariff:'400',shipping:'',paid:'2000'};
+ const d=createData(input,'id','2026-12-13T10:00:00Z');
+ const e=financeForecast([{data:d},{data:{...d,status:'cancelled'}},{data:{...d,status:'closed'}}]);
+ assert.equal(e.active,1);assert.equal(e.total.sum,600000);assert.equal(e.paid,200000);assert.equal(e.debt,400000);assert.equal(e.cost.sum,230000);assert.equal(e.profit.sum,370000);
+ const missing=createData({...input,items:[{...input.items[0],weight:''}],paid:''},'id2','2026-12-13T10:00:00Z');
+ const x=financeForecast([{data:d},{data:missing}]);assert.equal(x.cost.unknown,1);assert.equal(x.profit.unknown,1);assert.equal(x.paidUnknown,1);assert.equal(x.unknown,1);assert.equal(x.total.sum,1200000);
+});
