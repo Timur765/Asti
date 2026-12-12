@@ -140,6 +140,29 @@ let pendingProduct=null;
 function setupProductForm(){
  const form=$('#new-product-form');const cat=form.elements.category;
  for(const [key,name] of Object.entries(CATEGORY_NAMES)){const o=el('option',name);o.value=key;cat.append(o)}
+ const raw=form.elements.variants,editorRoot=el('div',undefined,'quick-variants');
+ raw.parentNode.after(editorRoot);editorRoot.classList.add('wide');
+ raw.parentNode.hidden=true;raw.required=false;
+ let entries=[];
+ function syncVariants(){raw.value=entries.map(e=>[e.color.value.trim(),e.size.value.trim(),e.qty.value.trim()].join(' | ')).join('\n')}
+ function addVariant(color='',size='',qty='1'){
+  const box=el('div',undefined,'allocation-group'),c=field(box,'Цвет',color),sz=field(box,'Размер',size),n=field(box,'Количество',qty,'number');n.min='0';n.step='1';
+  const chips=el('div',undefined,'quick-chips');
+  for(const val of ['XS','S','M','L','XL','XXL','ONE SIZE']){const b=el('button',val,'quick-chip');b.type='button';b.onclick=()=>{sz.value=val;syncVariants()};chips.append(b)}
+  sz.parentNode.after(chips);
+  const colors=el('div',undefined,'quick-chips');
+  for(const val of ['Чёрный','Белый','Серый','Коричневый','Синий','Зелёный','Бежевый']){const b=el('button',val,'quick-chip');b.type='button';b.onclick=()=>{c.value=val;syncVariants()};colors.append(b)}
+  c.parentNode.after(colors);
+  const record={box,color:c,size:sz,qty:n};entries.push(record);
+  const controls=el('div',undefined,'quick-chips');
+  for(const delta of [-1,1]){const b=el('button',delta===-1?'−':'+','quick-chip');b.type='button';b.onclick=()=>{n.value=String(Math.max(0,Math.min(99999,(Number(n.value)||0)+delta)));syncVariants()};controls.append(b)}
+  const remove=el('button','Убрать');remove.type='button';remove.onclick=()=>{if(entries.length>1){entries=entries.filter(x=>x!==record);box.remove();syncVariants()}};controls.append(remove);box.append(controls);
+  for(const input of [c,sz,n])input.addEventListener('input',syncVariants);
+  editorRoot.insertBefore(box,add);syncVariants();
+ }
+ const add=el('button','+ Другой цвет / размер','quick-chip');add.type='button';add.onclick=()=>addVariant(entries.at(-1)?.color.value||'');editorRoot.append(el('small','Цвета, размеры и количество'),add);
+ function resetVariants(){for(const e of entries)e.box.remove();entries=[];addVariant()}
+ form.addEventListener('reset',()=>queueMicrotask(resetVariants));resetVariants();
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!canEdit||busy||!api||pendingSale)return;
   const fields=form.elements,msg=$('#new-product-status');let payload;
@@ -168,7 +191,7 @@ function setupProductForm(){
 let layout='cards';
 const selection=new Map();
 function filterProducts(items,q,filter,category,sort){
- const result=items.filter(p=>[p.name,p.category,CATEGORY_NAMES[p.category],...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(!category||p.category===category)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
+ const result=items.filter(p=>q.split(/\s+/).every(term=>[p.name,p.category,CATEGORY_NAMES[p.category],...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(term))&&(!category||p.category===category)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
  const byName=(a,b)=>a.name.localeCompare(b.name,'ru');
  return result.sort((a,b)=>sort==='low'?a.stock-b.stock||byName(a,b):sort==='price-low'||sort==='price-high'?(a.price==null?1:0)-(b.price==null?1:0)||(a.price==null||b.price==null?0:(sort==='price-low'?a.price-b.price:b.price-a.price))||byName(a,b):byName(a,b));
 }
