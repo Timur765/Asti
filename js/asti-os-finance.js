@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s),cfg=window.ASTI_CONFIG;
-let token=null,seq=0,busy=false,stock=[];
+let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null;
 const origin='https://vmxpylqftsjyzlavoqfj.supabase.co';
 function group(rows){
  const groups=new Map();
@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;stock=[];$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;stock=[];ledger=[];pending=null;$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -54,6 +54,61 @@ async function loadStock(ticket){
 }
 $('#stock-search').addEventListener('input',()=>{if(token&&!$('#workspace').hidden&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderStock()});
 
+const kinds={contribution:'Вложение',repayment:'Возврат вложений',purchase:'Закупка',shipping:'Доставка закупки',sale:'Оплаченная продажа',cogs:'Себестоимость продаж',expense:'Прочий расход'};
+const partners={timur:'Тимур',said:'Саид'};
+function ledgerTotals(rows){
+ const t={contribution:0n,repayment:0n,purchase:0n,shipping:0n,sale:0n,cogs:0n,expense:0n,timur:0n,said:0n};
+ for(const r of rows){const a=BigInt(r.amount_minor);t[r.kind]+=a;if(r.kind==='contribution')t[r.partner]+=a;if(r.kind==='repayment')t[r.partner]-=a}
+ return {...t,gross:t.sale-t.cogs,net:t.sale-t.cogs-t.expense,cash:t.contribution-t.repayment-t.purchase-t.shipping+t.sale-t.expense};
+}
+function rub(n){const a=n<0n?-n:n;return (n<0n?'−':'')+new Intl.NumberFormat('ru-RU').format(a/100n)+','+String(a%100n).padStart(2,'0')+' ₽'}
+function parseAmount(raw){const m=String(raw).trim().replace(',','.').match(/^(\d{1,10})(?:\.(\d{1,2}))?$/);if(!m)throw Error('amount');const a=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(!Number.isSafeInteger(a)||a<=0||a>100000000000)throw Error('amount');return a}
+function ledgerRender(){
+ const t=ledgerTotals(ledger);$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();
+ for(const [name,n] of [['Вложения Тимура за вычетом возврата',t.timur],['Вложения Саида за вычетом возврата',t.said],['Закупки',t.purchase],['Доставка',t.shipping],['Оплаченные продажи',t.sale],['Себестоимость продаж',t.cogs],['Валовая прибыль',t.gross],['Прочие расходы',t.expense],['Расчётная чистая прибыль',t.net],['Движение денег по журналу',t.cash]]){
+ const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=rub(n);el.append(label,value);$('#ledger-metrics').append(el)}
+ for(const r of ledger){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}$('#ledger-rows').append(tr)}
+}
+function partnerToggle(){const yes=['contribution','repayment'].includes($('#ledger-kind').value);$('#ledger-partner-label').hidden=!yes;$('#ledger-partner').required=yes;$('#ledger-partner').disabled=!yes}
+function ledgerDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+async function loadLedger(ticket){
+ $('#ledger-form').hidden=true;
+ const q=new URLSearchParams({select:'id,day,kind,partner,amount_minor,note',order:'day.desc,id.desc'});
+ const rows=[];
+ try{for(let offset=0;offset<100000;offset+=200){
+ const batch=await (await request('/rest/v1/asti_os_ledger?'+q+'&limit=200&offset='+offset)).json();
+ if(ticket!==seq)return false;
+ if(!Array.isArray(batch)||!batch.every(r=>Object.hasOwn(kinds,r.kind)&&Number.isSafeInteger(r.amount_minor)&&r.amount_minor!==0&&(!['contribution','repayment'].includes(r.kind)||Object.hasOwn(partners,r.partner))))throw Error('format');
+ rows.push(...batch);if(batch.length<200){ledger=rows;ledgerRender();$('#ledger-status').textContent=rows.length?'Общий журнал обновлён.':'Журнал пуст. Добавьте первую фактическую операцию.';$('#ledger-form').hidden=false;return true}
+ }throw Error('limit')
+ }catch(e){if(ticket===seq){ledger=[];$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='Журнал недоступен. Проверьте соединение и права доступа.'}return false}
+}
+$('#ledger-kind').addEventListener('change',partnerToggle);
+$('#ledger-day').value=ledgerDate();partnerToggle();
+$('#ledger-form').addEventListener('submit',async e=>{
+ e.preventDefault();if(busy||!token||$('#ledger-form').hidden)return;
+ const form=e.currentTarget,fields=form.elements;
+ let entry;try{
+ const kind=fields.kind.value,partner=['contribution','repayment'].includes(kind)?fields.partner.value:null;
+ const note=fields.note.value.trim(),day=fields.day.value;
+ if(!Object.hasOwn(kinds,kind)||((kind==='contribution'||kind==='repayment')&&!Object.hasOwn(partners,partner))||!note||note.length>300||!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('fields');
+ entry={day,kind,partner,amount_minor:parseAmount(fields.amount.value)*(fields.correction.checked?-1:1),note};
+ }catch(e){$('#ledger-status').textContent='Проверьте дату, тип, партнёра, назначение и сумму.';return}
+ const fingerprint=JSON.stringify(entry);
+ if(pending&&pending.fingerprint!==fingerprint){$('#ledger-status').textContent='Предыдущая отправка не подтверждена. Сначала повторите её с прежними данными или обновите страницу и проверьте журнал.';return}
+ if(!pending)pending={fingerprint,id:crypto.randomUUID()};
+ const ticket=seq;lock(true);$('#ledger-status').textContent='Сохраняем…';
+ try{
+ await request('/rest/v1/asti_os_ledger?on_conflict=id','POST',{id:pending.id,...entry},token,{Prefer:'resolution=ignore-duplicates,return=minimal'});
+ if(ticket!==seq)return;
+ pending=null;form.reset();$('#ledger-day').value=ledgerDate();partnerToggle();
+ const loaded=await loadLedger(ticket);
+ if(ticket===seq&&loaded)$('#ledger-status').textContent='Операция сохранена в общем журнале.';
+ else if(ticket===seq)$('#ledger-status').textContent='Операция принята сервером, но журнал не удалось обновить.';
+ }catch(e){if(ticket===seq)$('#ledger-status').textContent='Сохранение не подтверждено. Повторите с теми же данными, чтобы избежать дубля.'}
+ finally{lock(false)}
+});
+
 async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
  if(ticket!==seq)return;
@@ -68,9 +123,10 @@ async function load(ticket){
  }
  if(!complete)throw Error('limit');
  await loadStock(ticket);if(ticket!==seq)return;
+ await loadLedger(ticket);if(ticket!==seq)return;
  render(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
 }
-function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag}
+function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag}
 $('#login').addEventListener('submit',async e=>{
  e.preventDefault();if(busy)return;lock(true);const ticket=++seq;const form=e.currentTarget;
  let password=form.elements.password.value;const email=form.elements.email.value.trim();form.elements.password.value='';
