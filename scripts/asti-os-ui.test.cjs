@@ -111,3 +111,19 @@ test('unified workspace navigation, quick actions and private overview cleanup',
  $('#quick-sale').handlers.click();assert.equal($('#view-finance').hidden,false);assert.equal($('#ledger-kind').value,'sale');
  $('#workspace').hidden=true;sync();assert.equal($('#overview-profit').textContent,'—');assert.equal($('#overview-low').children.length,0);assert.equal($('#quick-sale').disabled,true);assert.equal($('#view-overview').hidden,false);
 });
+
+test('stock editor updates exact variants, never guesses ambiguous stock, prevents negative quantities',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
+ const {variants,change}=window.ASTIStockEditor;
+ const p={stock:3,sizes:['M','L'],colors:[{name:'Чёрный',stock_by_size:{M:2,L:1}}]};
+ const v=variants(p);assert.equal(v.length,2);
+ const result=change(p,v[0],-1);assert.equal(result.stock,2);assert.equal(result.colors[0].stock_by_size.M,1);assert.equal(p.colors[0].stock_by_size.M,2);
+ assert.equal(variants({stock:6,sizes:['M','L'],colors:[{name:'Чёрный'},{name:'Коричневый'}]}),null);
+ assert.equal(variants({...p,stock:4}),null);
+ const legacy={stock:1,sizes:['50','(L)'],colors:[{name:'Чёрный'}]};
+ const zero=change(legacy,variants(legacy)[0],-1);assert.equal(zero.stock,0);assert.equal(zero.status,'out_of_stock');
+ assert.throws(()=>change({...legacy,stock:0},variants({...legacy,stock:0})[0],-1));
+ assert.equal(change({...legacy,stock:0},variants({...legacy,stock:0})[0],1).status,'in_stock');
+});
