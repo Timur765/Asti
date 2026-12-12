@@ -360,3 +360,15 @@ test('receipt matching rejects missing variants and ambiguous legacy stock',()=>
  assert.equal(api.supplyMatches(p,{variants:[{color:'Чёрный',size:'XL',qty:1}]}),false);
  assert.equal(api.supplyMatches({stock:3,colors:[{name:'Чёрный',sizes:['M','L']}]},d),false);
 });
+
+test('verified unit cost only uses matching stock version, variant and remaining quantity',()=>{
+ const source=read('js/asti-os-stock-editor.js'),start=source.indexOf('function knownUnitCost('),end=source.indexOf('function saleEditor(',start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({knownUnitCost})');
+ const p={id:'a',updated_at:'v1'},v={index:0,size:'M',n:3};
+ const row={product_id:'a',color_index:0,size:'M',stock_version:'v1',units:3,cost_minor:345001};
+ assert.equal(api.knownUnitCost(p,v,[row]),115000);
+ assert.equal(api.knownUnitCost({...p,updated_at:'v2'},v,[row]),null);
+ assert.equal(api.knownUnitCost(p,{...v,n:2},[row]),null);
+ assert.equal(api.knownUnitCost(p,{...v,size:'L'},[row]),null);
+ assert.equal(api.knownUnitCost(p,{...v,index:-1},[row]),null);
+});
