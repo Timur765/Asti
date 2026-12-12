@@ -173,3 +173,18 @@ test('paid sale payload requires exact variant and factual ruble amounts',()=>{
  assert.throws(()=>saleBody(p,{...v,n:0},2500,1200,'req'));
  assert.throws(()=>saleBody({...p,status:'out_of_stock'},v,2500,1200,'req'));
 });
+
+test('warehouse new product uses actual variant counts and explicit publication consent',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window,URL});
+ const {newProduct}=window.ASTIStockEditor;
+ const values={name:'Тест',category:'pants',price:'2500',old_price:'3000',source_price_cny:'70',images:'https://cdn.jsdelivr.net/test.webp',variants:'Чёрный | M | 2\nЧёрный | L | 1\nБелый | M | 1',publish:true};
+ const p=newProduct(values,'test-id');
+ assert.equal(p.stock,4);assert.equal(p.colors[0].stock_by_size.M,2);assert.equal(p.colors[1].stock_by_size.M,1);
+ assert.equal(p.is_published,true);assert.equal(p.is_external,false);
+ assert.throws(()=>newProduct({...values,publish:false},'id'));
+ assert.throws(()=>newProduct({...values,variants:'Чёрный | M | -1'},'id'));
+ assert.throws(()=>newProduct({...values,variants:'Чёрный | M | 2\nЧёрный | M | 1'},'id'));
+ assert.throws(()=>newProduct({...values,images:'http://example.invalid/photo'},'id'));
+});
