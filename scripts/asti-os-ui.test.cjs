@@ -322,3 +322,14 @@ test('purchase details retain supplier URL, variant, weight and tariff without c
  assert.throws(()=>api.purchaseDetails({...input,link:'javascript:alert(1)'}));
  assert.throws(()=>api.purchaseDetails({...input,weight:'-1',tariff:''}));
 });
+
+test('grouped purchase preserves individual variants and sums the actual planned costs',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function purchaseCalculation('),end=source.indexOf('let extraPurchaseRows=',start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({purchaseBatch})',{URL});
+ const input={name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',link:'https://example.com/product',qty:'2',cny:'70',rate:'13',weight:'0.6',tariff:'400'};
+ const extra={color:'Белый',size:'L',qty:'3',cny:'80',weight:'0.7'};
+ const d=api.purchaseBatch(input,[extra]);
+ assert.equal(d.qty,5);assert.equal(d.total_weight_g,3300);assert.equal(d.goods_minor,494000);assert.equal(d.shipping_estimate_minor,132000);assert.equal(d.total_estimate_minor,626000);assert.equal(d.variants.length,2);assert.equal(d.variants[1].size,'L');assert.equal(d.variants[1].qty,3);assert.equal(d.weight_g,null);
+ const missing=api.purchaseBatch(input,[{...extra,weight:''}]);assert.equal(missing.total_weight_g,null);assert.equal(missing.shipping_estimate_minor,null);assert.equal(missing.goods_minor,494000);
+ assert.throws(()=>api.purchaseBatch(input,[{...extra,qty:'-1'}]));
+});
