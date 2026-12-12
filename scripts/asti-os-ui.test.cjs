@@ -47,8 +47,9 @@ test('finance groups currencies and clears data on sign out',async()=>{
  assert.equal(options.headers.Authorization,'Bearer dummy-token');
  if(url.includes('/rpc/'))return response(true);
  if(url.includes('/rest/v1/products?'))return response([{name:'Брюки',price:2500,stock:2},{name:'Куртка',price:5000,stock:4}]);
+ if(url.includes('/rest/v1/asti_os_ledger?'))return response([]);
  assert.ok(url.includes('fin_docs?'));return response([{status:'closed',currency:'RUB',total:1000},{status:'cancelled',currency:'RUB',total:2000},{status:'closed',currency:'CNY',total:100}]);
- });await login($);assert.equal($('#workspace').hidden,false);assert.equal($('#rows').children.length,3);assert.equal($('#metrics').children[1].children[1].textContent,2);assert.equal($('#stock-metrics').children[1].children[1].textContent,6);assert.equal($('#stock-rows').children.length,2);$('#stock-search').value='курт';$('#stock-search').handlers.input();assert.equal($('#stock-rows').children.length,1);$('#logout').handlers.click();assert.equal($('#workspace').hidden,true);assert.equal($('#rows').children.length,0);assert.equal($('#stock-rows').children.length,0);assert.equal($('#stock-metrics').children.length,0);
+ });await login($);assert.equal($('#workspace').hidden,false);assert.equal($('#rows').children.length,3);assert.equal($('#metrics').children[1].children[1].textContent,2);assert.equal($('#stock-metrics').children[1].children[1].textContent,6);assert.equal($('#stock-rows').children.length,2);assert.equal($('#restock-rows').children.length,1);assert.equal($('#restock-rows').children[0].children[2].textContent,1);$('#restock-target').value='5';$('#restock-target').handlers.change();assert.equal($('#restock-rows').children.length,2);assert.match($('#restock-summary').textContent,/4 шт/);$('#stock-search').value='курт';$('#stock-search').handlers.input();assert.equal($('#stock-rows').children.length,1);$('#logout').handlers.click();assert.equal($('#workspace').hidden,true);assert.equal($('#rows').children.length,0);assert.equal($('#stock-rows').children.length,0);assert.equal($('#stock-metrics').children.length,0);
 });
 test('local dashboard syntax and finance calculation',()=>{
  const source=read('asti-os-preview.html').split('<script>')[1].split('</script>')[0];
@@ -74,9 +75,11 @@ test('shared ledger separates purchases from profit and saves only actual operat
  await login($);
  const amounts=$('#ledger-metrics').children.map(c=>c.children[1].textContent.replace(/\s/g,''));
  assert.equal(amounts[6],'1000,00₽');assert.equal(amounts[8],'800,00₽');assert.equal(amounts[9],'7300,00₽');
+ $('#report-month').value='2026-12';$('#report-month').handlers.change();assert.equal($('#report-metrics').children[3].children[1].textContent,'32,0%');assert.equal($('#month-rows').children.length,1);
+ $('#report-day').value='2026-12-12';$('#report-day').handlers.change();assert.match($('#report-text').value,/800,00/);$('#report-day').value='2026-12-11';$('#report-day').handlers.change();assert.match($('#report-text').value,/записей нет/);
  const form=$('#ledger-form');form.elements={kind:{value:'contribution'},partner:{value:'said'},day:{value:'2026-12-12'},note:{value:'test'},amount:{value:'123,45'},correction:{checked:false}};form.reset=()=>{};
  const e={preventDefault(){},currentTarget:form};
  await form.handlers.submit(e);assert.match($('#ledger-status').textContent,/не подтверждено/);
  await form.handlers.submit(e);assert.equal(posts,2);assert.match($('#ledger-status').textContent,/сохранена/);assert.equal($('#ledger-rows').children.length,7);
- $('#logout').handlers.click();assert.equal($('#ledger-rows').children.length,0);assert.equal($('#ledger-form').hidden,true);
+ $('#logout').handlers.click();assert.equal($('#ledger-rows').children.length,0);assert.equal($('#ledger-form').hidden,true);assert.equal($('#report-text').value,'');assert.equal($('#month-rows').children.length,0);
 });
