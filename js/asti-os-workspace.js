@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s);
-const names=['overview','stock','finance'];
+const names=['overview','stock','preorders','finance'];
 const kindNames={sale:'sale',expense:'expense',purchase:'purchase',contribution:'contribution'};
 let current='overview',lowItems=[];
 window.addEventListener('asti-stock',e=>{lowItems=Array.isArray(e.detail)?e.detail:[];sync()});
