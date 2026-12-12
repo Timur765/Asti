@@ -239,7 +239,7 @@ function saleEditor(p,options,onSaved=null){
  const revenue=field(body,'Фактически получено, ₽',p.price,'number'),cost=field(body,'Себестоимость с доставкой, ₽','','number');
  const costNote=el('p','','hint');body.append(costNote);
  const info=el('p','Списание произойдёт только после подтверждения оплаченной продажи.','hint'),profit=el('p','Валовая прибыль: —','sale-profit'),note=el('p','','hint');
- function calc(){try{profit.textContent='Валовая прибыль: '+money((saleMinor(revenue.value)-saleMinor(cost.value))/100,'₽')}catch{profit.textContent='Валовая прибыль: —'}}
+ function calc(){try{const sale=saleMinor(revenue.value),cogs=saleMinor(cost.value),net=sale-cogs;profit.textContent='Валовая прибыль: '+money(net/100,'₽')+' · Маржа: '+(net/sale*100).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%'}catch{profit.textContent='Валовая прибыль: — · Маржа: —'}}
  let quoted=null,lastChoice=null;
  applyCost=()=>{
   const v=available[Number(select.value)],key=v?.index+':'+v?.size;
