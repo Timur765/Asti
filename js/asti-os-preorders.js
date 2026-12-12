@@ -117,11 +117,34 @@ function summarize(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
  return {active:active.length,transit:active.filter(r=>stage(r.data)==='transit').length,debt:active.reduce((a,r)=>a+(balance(r.data)??0),0),unknown:active.filter(r=>balance(r.data)===null).length,paid:active.reduce((a,r)=>a+(paid(r.data)??0),0),paidUnknown:active.filter(r=>paid(r.data)===null).length,owing:active.filter(r=>balance(r.data)>0).length};
 }
+function financeForecast(list){
+ const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
+ const stats=summarize(list);
+ const fields={total:d=>total(d),buy:d=>economics(d).buy,shipping:d=>economics(d).delivery,cost:d=>economics(d).cost,profit:d=>economics(d).profit};
+ const result={...stats};
+ for(const [key,read] of Object.entries(fields)){
+  let sum=0,unknown=0;
+  for(const r of active){const n=read(r.data);if(n===null||!Number.isSafeInteger(n)){unknown++;continue}sum+=n}
+  result[key]={sum,unknown};
+ }
+ return result;
+}
+function renderFinanceForecast(available){
+ const root=$('#pre-finance-metrics'),status=$('#pre-finance-status');
+ if(!root||!status)return;
+ root.replaceChildren();
+ if(!available){status.textContent='Данные предзаказов недоступны.';return}
+ const a=financeForecast(rows);
+ const entries=[['Активные заказы',String(a.active)],['Стоимость заказов',a.total],['Получено от клиентов',{sum:a.paid,unknown:a.paidUnknown}],['Осталось получить',{sum:a.debt,unknown:a.unknown}],['Закупка в рублях',a.buy],['Доставка',a.shipping],['Себестоимость',a.cost],['Ожидаемая валовая прибыль',a.profit]];
+ for(const [label,value] of entries){const card=el('div',undefined,'forecast-metric');card.append(el('small',label),el('strong',typeof value==='string'?value:value.unknown?(label==='Ожидаемая валовая прибыль'?'—':'Известно: '+money(value.sum)):money(value.sum)));if(typeof value!=='string'&&value.unknown)card.append(el('small','Не уточнено заказов: '+value.unknown));root.append(card)}
+ status.textContent=a.active?'Только активные предзаказы. Полученные суммы показаны отдельно от финансового журнала.':'Активных предзаказов нет.';
+}
 function field(parent,name,value,type='text'){const l=el('label',name),i=el('input');i.type=type;i.value=value??'';if(type==='number'){i.min='0';i.step='0.01'}l.append(i);parent.append(l);return i}
 function render(){
  const out=$('#preorder-cards');out.replaceChildren();
  const q=$('#preorder-search').value.trim().toLocaleLowerCase('ru'),f=$('#preorder-filter').value;
  const stats=summarize(rows);
+ renderFinanceForecast(Boolean(request));
  $('#pre-active').textContent=request?String(stats.active):'—';$('#pre-transit').textContent=request?String(stats.transit):'—';
  $('#pre-debt').textContent=request?(stats.unknown?'От '+money(stats.debt):money(stats.debt)):'—';
  if($('#pre-paid'))$('#pre-paid').textContent=request?(stats.paidUnknown?'От ':'')+money(stats.paid):'—';
@@ -237,7 +260,7 @@ async function load(req,onRefresh){
  try{await reload();if(ticket===seq)await loadTariffs();if(ticket===seq)$('#preorder-status').textContent='Общий журнал предзаказов ASTI.'}catch{if(ticket===seq){rows=[];request=null;render();$('#preorder-create').hidden=true;$('#preorder-new-button').disabled=true;$('#preorder-status').textContent='Не удалось загрузить предзаказы.'}}
 }
 function clear(){
- seq++;rows=[];request=refresh=pending=null;busy=false;tariffDoc=null;tariffsReady=false;$('#tariff-rate').value=$('#tariff-kg').value='';$('#tariff-save').disabled=true;$('#tariff-status').textContent='';
+ seq++;rows=[];request=refresh=pending=null;renderFinanceForecast(false);busy=false;tariffDoc=null;tariffsReady=false;$('#tariff-rate').value=$('#tariff-kg').value='';$('#tariff-save').disabled=true;$('#tariff-status').textContent='';
  $('#preorder-create').hidden=true;$('#preorder-create').open=false;$('#preorder-form').reset();resetItems();
  $('#preorder-create-status').textContent='';$('#preorder-cards').replaceChildren();$('#preorder-search').value='';$('#preorder-filter').value='active';$('#pre-payment-filter').value='all';$('#pre-paid').textContent=$('#pre-owing').textContent='—';$('#preorder-status').textContent='';
  $('#pre-active').textContent=$('#pre-transit').textContent=$('#pre-debt').textContent='—';$('#pre-unknown').textContent='';
@@ -302,5 +325,5 @@ function setup(){
  });
 }
 if($('#preorder-form')?.elements)setup();
-window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc};
+window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc,financeForecast};
 })();
