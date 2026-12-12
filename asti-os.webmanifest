@@ -3,7 +3,7 @@
   "name": "ASTI OS — управление бизнесом",
   "short_name": "ASTI OS",
   "lang": "ru",
-  "start_url": "/asti-os/index.html",
+  "start_url": "/asti-os/finance.html",
   "scope": "/asti-os/",
   "display": "standalone",
   "background_color": "#111311",
