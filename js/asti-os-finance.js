@@ -82,7 +82,7 @@ function renderLedgerRows(){
  for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}root.append(tr)}
  const status=$('#ledger-filter-status');if(status)status.textContent=filtered.length?'Операций: '+filtered.length:'Нет операций по выбранному фильтру.';
 }
-window.ASTILedgerView={filterLedger,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
+window.ASTILedgerView={filterLedger,hasRows:()=>ledger.length>0,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
 $('#ledger-search')?.addEventListener('input',()=>{if(token)renderLedgerRows()});
 $('#ledger-period')?.addEventListener('change',()=>{if(token)renderLedgerRows()});
 function partnerToggle(){const yes=['contribution','repayment'].includes($('#ledger-kind').value);$('#ledger-partner-label').hidden=!yes;$('#ledger-partner').required=yes;$('#ledger-partner').disabled=!yes}
@@ -117,7 +117,7 @@ $('#ledger-form').addEventListener('submit',async e=>{
  try{
  await request('/rest/v1/asti_os_ledger?on_conflict=id','POST',{id:pending.id,...entry},token,{Prefer:'resolution=ignore-duplicates,return=minimal'});
  if(ticket!==seq)return;
- pending=null;form.reset();$('#ledger-day').value=ledgerDate();partnerToggle();
+ pending=null;form.reset();$('#ledger-day').value=ledgerDate();if(ledgerTab!=='all')$('#ledger-kind').value=entry.kind;partnerToggle();
  const loaded=await loadLedger(ticket);
  if(ticket===seq&&loaded)$('#ledger-status').textContent='Операция сохранена в общем журнале.';
  else if(ticket===seq)$('#ledger-status').textContent='Операция принята сервером, но журнал не удалось обновить.';
