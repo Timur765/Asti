@@ -9,7 +9,7 @@ function aggregate(rows,count,today){
  for(const r of rows){const a=map.get(r.day);if(!a||!['sale','purchase'].includes(r.kind))continue;a[r.kind]+=r.amount_minor/100;a.records++}
  return [...map.values()];
 }
-function dateNow(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
+function dateNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
 const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(n);
 function node(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
 function svg(tag,attrs={},text){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!=null)e.textContent=text;return e}
