@@ -143,3 +143,18 @@ test('product price edits and variant allocation preserve total and existing ima
  assert.throws(()=>allocationPatch(p,[{...groups[0],entries:[{size:'M',n:''}]},groups[1]]));
  assert.throws(()=>allocationPatch(p,[{...groups[0],entries:[{size:'M',n:'9'}]},groups[1]]));
 });
+
+test('warehouse filtering and sorting retain correct product variants and unknown prices',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
+ const {filterProducts}=window.ASTIStockEditor;
+ const rows=[{name:'Куртка',category:'Верхняя одежда',stock:4,price:5000,sizes:['M'],colors:[{name:'Чёрный'}]},{name:'Брюки',category:'Брюки',stock:1,price:2500,sizes:['L'],colors:[{name:'Чёрный'}]},{name:'Сумка',category:'Сумки',stock:0,price:null,sizes:[],colors:[]}];
+ assert.equal(filterProducts(rows,'чёрный','low','','name')[0].name,'Брюки');
+ assert.equal(filterProducts(rows,'','all','Сумки','name')[0].stock,0);
+ assert.equal(filterProducts(rows,'','all','','price-high')[0].price,5000);
+ assert.equal(filterProducts(rows,'','all','','price-high')[2].price,null);
+ assert.equal(filterProducts(rows,'','all','','price-low')[0].price,2500);
+ assert.equal(filterProducts(rows,'','zero','','name').length,1);
+ assert.equal(rows[0].name,'Куртка');
+});
