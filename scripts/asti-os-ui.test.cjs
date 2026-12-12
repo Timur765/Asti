@@ -207,3 +207,20 @@ test('preorders calculate item totals, known debt, archive and prohibit closing 
  assert.equal(stats.active,2);assert.equal(stats.debt,600000);assert.equal(stats.unknown,1);
  assert.throws(()=>createData({client:'Тест',items:'Сумка | Чёрный | M | 1 | 2000',paid:'3000'},'id','2026-12-13T10:00:00Z'));
 });
+
+test('preorder purchase in yuan, actual rate, delivery and margin are separate from client debt',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-preorders.js'),{document,window,URL});
+ const {createData,economics,balance,patchData,safeLink}=window.ASTIPreorders;
+ const values={client:'Тест',items:[{name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',qty:'2',rub:'2500',cny:'70',link:'https://example.com/item'}],rate:'13.5',shipping:'310',paid:'2000'};
+ const d=createData(values,'test-id','2026-12-13T10:00:00Z'),e=economics(d);
+ assert.equal(d.total,5000);assert.equal(d.items[0].sourcePriceCny,70);assert.equal(d.items[0].supplierUrl,'https://example.com/item');assert.equal(d.items[0].type,'Брюки');
+ assert.equal(e.yuan,14000);assert.equal(e.buy,189000);assert.equal(e.cost,220000);assert.equal(e.profit,280000);assert.equal(e.margin,56);assert.equal(balance(d),300000);
+ assert.equal(economics(createData({...values,rate:''},'id','2026-12-13T10:00:00Z')).profit,null);
+ assert.equal(economics(createData({...values,shipping:''},'id','2026-12-13T10:00:00Z')).margin,null);
+ assert.equal(economics(createData({...values,items:[{...values.items[0],cny:''}]},'id','2026-12-13T10:00:00Z')).yuan,null);
+ assert.equal(economics(patchData(d,'transit','2000','14','310')).cost,227000);
+ assert.throws(()=>safeLink('javascript:alert(1)'));assert.throws(()=>safeLink('https://user:pass@example.com/'));
+ assert.throws(()=>createData({...values,rate:'0'},'id','2026-12-13T10:00:00Z'));
+});
