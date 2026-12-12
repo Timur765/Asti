@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();}stock=[];publishStock();ledger=[];pending=null;backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -159,6 +159,18 @@ $('#copy-report').addEventListener('click',async()=>{
  catch(e){if(ticket===seq)$('#copy-status').textContent='Не удалось скопировать автоматически. Выделите текст отчёта вручную.'}
 });
 
+async function loadSalesHistory(ticket){
+ const root=$('#sale-history-rows'),status=$('#sale-history-status');
+ root.replaceChildren();status.textContent='Загрузка истории продаж…';
+ try{
+  const q=new URLSearchParams({select:'id,product_name,variant_label,stock_before,stock_after,revenue_minor,cost_minor,created_by,created_at',order:'created_at.desc,id.desc',limit:100});
+  const data=await (await request('/rest/v1/asti_os_sales?'+q)).json();
+  if(ticket!==seq)return;
+  if(!Array.isArray(data)||!data.every(r=>Number.isSafeInteger(r.revenue_minor)&&Number.isSafeInteger(r.cost_minor)))throw Error('format');
+  for(const r of data)addRow(root,[new Date(r.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}),r.product_name,r.variant_label,r.stock_before+' → '+r.stock_after,rub(BigInt(r.revenue_minor)),rub(BigInt(r.cost_minor)),rub(BigInt(r.revenue_minor)-BigInt(r.cost_minor)),String(r.created_by||'').slice(0,8)]);
+  status.textContent=data.length?'Последние '+data.length+' продаж через ASTI OS. Время московское.':'Продаж через склад пока нет.';
+ }catch(e){if(ticket===seq)status.textContent='История продаж недоступна.'}
+}
 async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
  if(ticket!==seq)return;
@@ -175,7 +187,7 @@ async function load(ticket){
  await loadStock(ticket);if(ticket!==seq)return;
  await loadLedger(ticket);if(ticket!==seq)return;
  render(all);if(window.ASTIStockEditor){$('#preorder-list').replaceChildren();for(const r of all.slice().sort((a,b)=>String(b.order_date||'').localeCompare(String(a.order_date||''))))addRow($('#preorder-list'),[r.order_number||'—',r.order_date||'—',Object.hasOwn(labels,r.status)?labels[r.status]:r.status||'—',typeof r.total==='number'&&Number.isFinite(r.total)?format(r.total,r.currency||'RUB'):'—']);}$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
- if(window.ASTIStockEditor){const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};await window.ASTIStockEditor.load(guarded,async()=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&exportReady)renderDaily()}});}
+ if(window.ASTIStockEditor){const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};await loadSalesHistory(ticket);if(ticket!==seq)return;await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}});}
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
 $('#login').addEventListener('submit',async e=>{
