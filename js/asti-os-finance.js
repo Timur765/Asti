@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;stock=[];publishStock();ledger=[];pending=null;backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();}stock=[];publishStock();ledger=[];pending=null;backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -163,7 +163,7 @@ async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
  if(ticket!==seq)return;
  if(allowed!==true){clear();setStatus('Нет доступа к финансовой системе.');return}
- const q=new URLSearchParams({select:'id,status:data->>status,currency:data->>currency,total:data->total',col:'eq.preorders',order:'id.asc'});
+ const q=new URLSearchParams({select:'id,status:data->>status,currency:data->>currency,total:data->total,order_number:data->>orderNumber,order_date:data->>date',col:'eq.preorders',order:'id.asc'});
  const all=[];let complete=false;
  for(let offset=0;offset<100000;offset+=200){
  const result=await (await request('/rest/v1/fin_docs?'+q+'&limit=200&offset='+offset)).json();
@@ -174,7 +174,8 @@ async function load(ticket){
  if(!complete)throw Error('limit');
  await loadStock(ticket);if(ticket!==seq)return;
  await loadLedger(ticket);if(ticket!==seq)return;
- render(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
+ render(all);if(window.ASTIStockEditor){$('#preorder-list').replaceChildren();for(const r of all.slice().sort((a,b)=>String(b.order_date||'').localeCompare(String(a.order_date||''))))addRow($('#preorder-list'),[r.order_number||'—',r.order_date||'—',Object.hasOwn(labels,r.status)?labels[r.status]:r.status||'—',typeof r.total==='number'&&Number.isFinite(r.total)?format(r.total,r.currency||'RUB'):'—']);}$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
+ if(window.ASTIStockEditor){const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};await window.ASTIStockEditor.load(guarded,async()=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&exportReady)renderDaily()}});}
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
 $('#login').addEventListener('submit',async e=>{
