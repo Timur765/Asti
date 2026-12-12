@@ -158,3 +158,18 @@ test('warehouse filtering and sorting retain correct product variants and unknow
  assert.equal(filterProducts(rows,'','zero','','name').length,1);
  assert.equal(rows[0].name,'Куртка');
 });
+
+test('paid sale payload requires exact variant and factual ruble amounts',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
+ const {saleMinor,saleBody}=window.ASTIStockEditor;
+ assert.equal(saleMinor('2500,50'),250050);
+ assert.throws(()=>saleMinor(''));assert.throws(()=>saleMinor('0'));assert.throws(()=>saleMinor('1.234'));
+ const p={id:'p',updated_at:'2026-12-12T12:00:00Z',status:'in_stock'},v={index:1,size:'M',n:2};
+ const body=saleBody(p,v,'2500','1200.50','req');
+ assert.equal(body.p_request,'req');assert.equal(body.p_color,1);assert.equal(body.p_size,'M');
+ assert.equal(body.p_revenue,250000);assert.equal(body.p_cost,120050);
+ assert.throws(()=>saleBody(p,{...v,n:0},2500,1200,'req'));
+ assert.throws(()=>saleBody({...p,status:'out_of_stock'},v,2500,1200,'req'));
+});
