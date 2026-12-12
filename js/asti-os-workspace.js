@@ -53,7 +53,7 @@ function setFinanceTab(tab){
  $('#finance-journal').hidden=tab==='analytics';
  $('#finance-export').hidden=tab!=='all';
  $('#finance-analytics').hidden=tab!=='analytics';
- $('#finance-journal').setAttribute('data-mode',tab);
+ $('#finance-journal').setAttribute('data-mode',tab);$('#finance-journal').setAttribute('data-entry','closed');
  $('#finance-journal-title').textContent=tabNames[tab]||'Финансы';
  $('#finance-operation-hint').textContent=tabHints[tab]||'';
  const actions=$('#finance-actions');actions.hidden=!['purchase','partners','expense','sale'].includes(tab);
@@ -67,7 +67,7 @@ function setFinanceTab(tab){
 function pick(kind,focus){
  if($('#ledger-form').hidden||$('#workspace').hidden)return;
  $('#ledger-kind').value=kind;$('#ledger-kind').dispatchEvent(new Event('change'));
- if(focus){$('#ledger-form').scrollIntoView({block:'center'});$('#ledger-form').elements.amount.focus({preventScroll:true})}
+ if(focus){$('#finance-journal').setAttribute('data-entry','open');$('#ledger-form').scrollIntoView({block:'center'});$('#ledger-form').elements.amount.focus({preventScroll:true})}
 }
 function quick(kind){
  if($('#ledger-form').hidden||$('#workspace').hidden)return;
