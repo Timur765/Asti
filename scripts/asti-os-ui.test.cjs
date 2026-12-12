@@ -127,3 +127,19 @@ test('stock editor updates exact variants, never guesses ambiguous stock, preven
  assert.throws(()=>change({...legacy,stock:0},variants({...legacy,stock:0})[0],-1));
  assert.equal(change({...legacy,stock:0},variants({...legacy,stock:0})[0],1).status,'in_stock');
 });
+
+test('product price edits and variant allocation preserve total and existing image metadata',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
+ const {detailsPatch,allocationPatch}=window.ASTIStockEditor;
+ const a=detailsPatch({name:' Куртка ',price:'2500',old_price:'3000',source_price_cny:'70,50'});
+ assert.equal(a.name,'Куртка');assert.equal(a.price,2500);assert.equal(a.source_price_cny,70.5);
+ assert.throws(()=>detailsPatch({name:'X',price:'-5'}));assert.throws(()=>detailsPatch({name:'X',price:'2.5'}));
+ const p={stock:3,colors:[{name:'Чёрный',image:'photo'},{name:'Белый'}]};
+ const groups=[{name:'Чёрный',entries:[{size:'M',n:'1'},{size:'L',n:'1'}]},{name:'Белый',entries:[{size:'M',n:'1'}]}];
+ const patch=allocationPatch(p,groups);
+ assert.equal(patch.colors[0].image,'photo');assert.equal(patch.colors[0].stock_by_size.L,1);assert.equal(patch.sizes.length,2);
+ assert.throws(()=>allocationPatch(p,[{...groups[0],entries:[{size:'M',n:''}]},groups[1]]));
+ assert.throws(()=>allocationPatch(p,[{...groups[0],entries:[{size:'M',n:'9'}]},groups[1]]));
+});
