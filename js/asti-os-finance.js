@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;stock=[];ledger=[];pending=null;clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;stock=[];ledger=[];pending=null;backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -72,14 +72,14 @@ function ledgerRender(){
 function partnerToggle(){const yes=['contribution','repayment'].includes($('#ledger-kind').value);$('#ledger-partner-label').hidden=!yes;$('#ledger-partner').required=yes;$('#ledger-partner').disabled=!yes}
 function ledgerDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 async function loadLedger(ticket){
- $('#ledger-form').hidden=true;
+ backupReady(false);$('#ledger-form').hidden=true;
  const q=new URLSearchParams({select:'id,day,kind,partner,amount_minor,note',order:'day.desc,id.desc'});
  const rows=[];
  try{for(let offset=0;offset<100000;offset+=200){
  const batch=await (await request('/rest/v1/asti_os_ledger?'+q+'&limit=200&offset='+offset)).json();
  if(ticket!==seq)return false;
  if(!Array.isArray(batch)||!batch.every(r=>Object.hasOwn(kinds,r.kind)&&Number.isSafeInteger(r.amount_minor)&&r.amount_minor!==0&&(!['contribution','repayment'].includes(r.kind)||Object.hasOwn(partners,r.partner))))throw Error('format');
- rows.push(...batch);if(batch.length<200){ledger=rows;ledgerRender();renderAnalytics();$('#ledger-status').textContent=rows.length?'Общий журнал обновлён.':'Журнал пуст. Добавьте первую фактическую операцию.';$('#ledger-form').hidden=false;return true}
+ rows.push(...batch);if(batch.length<200){ledger=rows;ledgerRender();renderAnalytics();$('#ledger-status').textContent=rows.length?'Общий журнал обновлён.':'Журнал пуст. Добавьте первую фактическую операцию.';$('#ledger-form').hidden=false;backupReady(true);return true}
  }throw Error('limit')
  }catch(e){if(ticket===seq){ledger=[];clearAnalytics();$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='Журнал недоступен. Проверьте соединение и права доступа.'}return false}
 }
@@ -137,6 +137,27 @@ $('#report-month').value=ledgerDate().slice(0,7);$('#report-day').value=ledgerDa
 $('#report-month').addEventListener('change',()=>{if(token&&!$('#ledger-form').hidden)renderAnalytics()});
 $('#report-day').addEventListener('change',()=>{if(token&&!$('#ledger-form').hidden)renderDaily()});
 
+let exportReady=false;
+function backupReady(ok){exportReady=ok;$('#backup-status').textContent='';$('#copy-status').textContent='';for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=!ok||busy}
+function backupJSON(rows){return JSON.stringify({format:'asti-os-ledger-v1',currency:'RUB',amountUnit:'kopeck',exportedAt:new Date().toISOString(),entries:rows.map(r=>({id:r.id,day:r.day,kind:r.kind,partner:r.partner,amount_minor:r.amount_minor,note:r.note}))},null,2)}
+function csvField(v){let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+function backupCSV(rows){const lines=[['ID','Дата','Тип','Партнёр','Сумма в копейках','Назначение'].map(csvField).join(';')];for(const r of rows)lines.push([csvField(r.id),csvField(r.day),csvField(r.kind),csvField(r.partner),String(r.amount_minor),csvField(r.note)].join(';'));return '\uFEFF'+lines.join('\r\n')}
+function downloadBackup(type){
+ if(!token||!exportReady||busy)return;
+ const json=type==='json';
+ const blob=new Blob([json?backupJSON(ledger):backupCSV(ledger)],{type:json?'application/json':'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='asti-os-ledger-'+ledgerDate()+'.'+type;
+ try{document.body.appendChild(a);a.click();$('#backup-status').textContent='Файл подготовлен. Проверьте загрузки устройства.'}catch(e){$('#backup-status').textContent='Не удалось открыть загрузку файла.'}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+}
+$('#backup-json').addEventListener('click',()=>downloadBackup('json'));
+$('#backup-csv').addEventListener('click',()=>downloadBackup('csv'));
+$('#copy-report').addEventListener('click',async()=>{
+ if(!token||!exportReady||busy)return;
+ const ticket=seq;
+ try{await navigator.clipboard.writeText($('#report-text').value);if(ticket===seq)$('#copy-status').textContent='Скопировано. Вставьте в закрытый рабочий чат.'}
+ catch(e){if(ticket===seq)$('#copy-status').textContent='Не удалось скопировать автоматически. Выделите текст отчёта вручную.'}
+});
+
 async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
  if(ticket!==seq)return;
@@ -154,7 +175,7 @@ async function load(ticket){
  await loadLedger(ticket);if(ticket!==seq)return;
  render(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
 }
-function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag}
+function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
 $('#login').addEventListener('submit',async e=>{
  e.preventDefault();if(busy)return;lock(true);const ticket=++seq;const form=e.currentTarget;
  let password=form.elements.password.value;const email=form.elements.email.value.trim();form.elements.password.value='';
