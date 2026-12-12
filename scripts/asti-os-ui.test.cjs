@@ -93,3 +93,21 @@ test('journal backup preserves amounts and prevents spreadsheet formula injectio
  const json=JSON.parse(api.backupJSON(rows));assert.equal(json.currency,'RUB');assert.equal(json.amountUnit,'kopeck');assert.equal(json.entries[0].amount_minor,-12345);assert.equal(json.entries[0].note,'=SUM(1,2)');assert.equal(json.entries.length,2);
  const csv=api.backupCSV(rows);assert.ok(csv.includes("\"'=SUM(1,2)\""));assert.ok(csv.includes('"A;""B"""'));assert.ok(csv.includes(';-12345;'));assert.equal(csv.charCodeAt(0),0xFEFF);
 });
+
+test('unified workspace navigation, quick actions and private overview cleanup',()=>{
+ const nodes=new Map(),events={};let sync;
+ function el(){return {hidden:false,disabled:false,textContent:'',value:'',children:[],handlers:{},attrs:{},append(...a){this.children.push(...a)},replaceChildren(...a){this.children=a},querySelector(){return this.children[1]},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,f){this.handlers[k]=f},dispatchEvent(e){this.handlers[e.type]?.(e)},scrollIntoView(){},focus(){}}}
+ const $=s=>{if(!nodes.has(s))nodes.set(s,el());return nodes.get(s)};
+ $('#workspace').hidden=true;$('#ledger-form').hidden=true;
+ $('#ledger-form').elements={amount:el()};
+ vm.runInNewContext(read('js/asti-os-workspace.js'),{document:{querySelector:$,createElement:el},window:{addEventListener(k,f){events[k]=f},scrollTo(){}},MutationObserver:class{constructor(f){sync=f}observe(){}},Event:class{constructor(type){this.type=type}}});
+ assert.equal($('#overview-profit').textContent,'—');assert.equal($('#quick-sale').disabled,true);
+ $('#workspace').hidden=false;$('#ledger-form').hidden=false;$('#stock-status').textContent='Актуальные опубликованные остатки';
+ const metrics=a=>a.map(v=>({querySelector:()=>({textContent:v})}));
+ $('#stock-metrics').children=metrics(['25','51','18']);$('#ledger-metrics').children=metrics(Array.from({length:10},(_,i)=>String(i)+' ₽'));
+ $('#ledger-rows').children=[el()];events['asti-stock']({detail:[{name:'Брюки',stock:2}]});sync();
+ assert.equal($('#overview-units').textContent,'51');assert.equal($('#overview-profit').textContent,'8 ₽');assert.equal($('#overview-low').children[0].children[1].textContent,'2 шт.');
+ $('#nav-stock').handlers.click();assert.equal($('#view-stock').hidden,false);assert.equal($('#view-overview').hidden,true);
+ $('#quick-sale').handlers.click();assert.equal($('#view-finance').hidden,false);assert.equal($('#ledger-kind').value,'sale');
+ $('#workspace').hidden=true;sync();assert.equal($('#overview-profit').textContent,'—');assert.equal($('#overview-low').children.length,0);assert.equal($('#quick-sale').disabled,true);assert.equal($('#view-overview').hidden,false);
+});
