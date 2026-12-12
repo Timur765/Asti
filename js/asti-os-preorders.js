@@ -89,9 +89,17 @@ function patchData(d,next,receivedText,rateText,shippingText){
  if(next==='closed'&&(amount===null||received===null||received!==amount))throw Error('unpaid');
  return {...d,status:next==='closed'||next==='cancelled'?next:d.status||'open',asti_os:{...(d.asti_os||{}),stage:next,paid_minor:received,...(rateText===undefined?{}:{rate_rub_cny:rateValue(rateText)}),...(shippingText===undefined?{}:{shipping_minor:minor(shippingText,true)})}};
 }
+function paymentState(d){const a=total(d),b=paid(d);return a===null||b===null||b>a?'unknown':a===b?'paid':b===0?'unpaid':'partial'}
+const paymentLabels={unknown:'Оплата не уточнена',paid:'Полностью оплачен',unpaid:'Не оплачен',partial:'Частично оплачен'};
+function addPayment(d,amountText,now){
+ const before=paid(d),due=balance(d),amount=minor(amountText);
+ if(['closed','cancelled'].includes(stage(d))||before===null||due===null||amount<=0||amount>due)throw Error('payment');
+ const log=Array.isArray(d.asti_os?.payments)?d.asti_os.payments:[];
+ return {...d,asti_os:{...d.asti_os,paid_minor:before+amount,payments:[...log,{amount_minor:amount,date:now}]}};
+}
 function summarize(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
- return {active:active.length,transit:active.filter(r=>stage(r.data)==='transit').length,debt:active.reduce((a,r)=>a+(balance(r.data)??0),0),unknown:active.filter(r=>balance(r.data)===null).length};
+ return {active:active.length,transit:active.filter(r=>stage(r.data)==='transit').length,debt:active.reduce((a,r)=>a+(balance(r.data)??0),0),unknown:active.filter(r=>balance(r.data)===null).length,paid:active.reduce((a,r)=>a+(paid(r.data)??0),0),paidUnknown:active.filter(r=>paid(r.data)===null).length,owing:active.filter(r=>balance(r.data)>0).length};
 }
 function field(parent,name,value,type='text'){const l=el('label',name),i=el('input');i.type=type;i.value=value??'';if(type==='number'){i.min='0';i.step='0.01'}l.append(i);parent.append(l);return i}
 function render(){
@@ -100,12 +108,38 @@ function render(){
  const stats=summarize(rows);
  $('#pre-active').textContent=request?String(stats.active):'—';$('#pre-transit').textContent=request?String(stats.transit):'—';
  $('#pre-debt').textContent=request?(stats.unknown?'От '+money(stats.debt):money(stats.debt)):'—';
+ if($('#pre-paid'))$('#pre-paid').textContent=request?(stats.paidUnknown?'От ':'')+money(stats.paid):'—';
+ if($('#pre-owing'))$('#pre-owing').textContent=request?String(stats.owing):'—';
  $('#pre-unknown').textContent=stats.unknown?'Не уточнено оплат: '+stats.unknown:'Только активные заказы';
- for(const r of rows.filter(r=>{const d=r.data,s=stage(d);return (f==='all'||(f==='active'?!['closed','cancelled'].includes(s):f==='archive'?['closed','cancelled'].includes(s):s===f))&&[d.orderNumber,typeof d.client==='string'?d.client:'',...(Array.isArray(d.items)?d.items.map(x=>[x.name,x.type,x.color,x.size].filter(Boolean).join(' ')):[])].join(' ').toLocaleLowerCase('ru').includes(q)})){
+ for(const r of rows.filter(r=>{const d=r.data,s=stage(d);return (f==='all'||(f==='active'?!['closed','cancelled'].includes(s):f==='archive'?['closed','cancelled'].includes(s):s===f))&&( !['owing','paid','unknown','unpaid','partial'].includes($('#pre-payment-filter').value)||($('#pre-payment-filter').value==='owing'?balance(d)>0:paymentState(d)===$('#pre-payment-filter').value))&&[d.orderNumber,typeof d.client==='string'?d.client:'',...(Array.isArray(d.items)?d.items.map(x=>[x.name,x.type,x.color,x.size].filter(Boolean).join(' ')):[])].join(' ').toLocaleLowerCase('ru').includes(q)})){
   const d=r.data,s=stage(d),card=el('article',undefined,'preorder-card'),head=el('div',undefined,'preorder-head'),title=el('div');
   title.append(el('small',(d.orderNumber||r.id)+' · '+(d.date||'—')),el('h3',typeof d.client==='string'&&d.client?d.client:'Клиент не указан'));
   head.append(title,el('span',stages[s],'preorder-stage'));card.append(head);
   if(d.asti_os?.contact)card.append(el('p',String(d.asti_os.contact),'hint'));
+  if(s!=='cancelled'){
+   const a=total(d),b=paid(d),due=balance(d),state=paymentState(d),box=el('section',undefined,'payment-box'),title=el('div',undefined,'payment-heading');
+   title.append(el('strong','Оплата клиента'),el('span',paymentLabels[state],'payment-state '+state));box.append(title);
+   const nums=el('div',undefined,'payment-numbers');
+   for(const [label,value,cls] of [['Сумма заказа',a,''],['Получено',b,'received'],['Осталось получить',due,'owed']]){const x=el('div',undefined,cls);x.append(el('small',label),el('strong',money(value)));nums.append(x)}box.append(nums);
+   if(a!==null&&a>0&&due!==null){const bar=el('progress');bar.max=a;bar.value=b;bar.setAttribute('aria-label','Доля оплаченной суммы');box.append(bar,el('small',Math.round(b/a*100)+'% оплачено','hint'))}
+   if(!['closed','cancelled'].includes(s)&&due!==null&&due>0){
+    const detail=el('details',undefined,'payment-entry'),sum=el('summary','+ Принять оплату'),form=el('div',undefined,'preorder-edit');
+    const input=field(form,'Полученная сумма, ₽','','number'),msg=el('p','','hint'),all=el('button','Весь остаток'),save=el('button','Записать оплату','primary');
+    input.max=String(due/100);input.min='0.01';all.type=save.type='button';all.onclick=()=>{input.value=String(due/100)};save.disabled=busy;
+    save.onclick=async()=>{if(busy||!request)return;let data;try{data=addPayment(d,input.value,new Date().toISOString())}catch{msg.textContent='Укажите сумму больше нуля и не больше остатка.';return}
+     if(!window.confirm('Записать получение '+money(minor(input.value))+' от клиента?'))return;
+     const ticket=seq;busy=true;save.disabled=true;msg.textContent='Сохраняем…';
+     try{const q=new URLSearchParams({col:'eq.preorders',id:'eq.'+r.id,updated_at:'eq.'+r.updated_at});
+      const result=await (await request('/rest/v1/fin_docs?'+q,'PATCH',{data,updated_at:new Date().toISOString()},undefined,{Prefer:'return=representation'})).json();
+      if(ticket!==seq)return;if(!Array.isArray(result)||result.length!==1)throw Error('conflict');await reload();if(ticket===seq)$('#preorder-status').textContent='Оплата записана. Остаток пересчитан.';
+     }catch{if(ticket===seq)msg.textContent='Запись не подтверждена. Обновите список перед повтором.'}
+     finally{if(ticket===seq)busy=false}
+    };form.append(all,save,msg);detail.append(sum,form);box.append(detail)
+   }else if(state==='unknown'&&s!=='closed')box.append(el('small','Сначала укажите общую полученную сумму в разделе «Изменить статус и оплату».','hint'));
+   const log=Array.isArray(d.asti_os?.payments)?d.asti_os.payments:[];
+   if(log.length){const history=el('details',undefined,'payment-history');history.append(el('summary','История дополнительных оплат · '+log.length));for(const entry of log.slice().reverse()){history.append(el('p',new Date(entry.date).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' · '+money(entry.amount_minor)))}box.append(history)}
+   card.append(box);
+  }
   const econ=economics(d),items=el('div',undefined,'preorder-items-table'),table=el('table'),thead=el('thead'),hr=el('tr');
   for(const name of ['Товар / тип','Цвет / размер','Кол-во','Закупка / шт.','Продажа / шт.','Сумма, ₽'])hr.append(el('th',name));
   thead.append(hr);table.append(thead);const tbody=el('tbody');
@@ -121,7 +155,7 @@ function render(){
   }
   table.append(tbody);items.append(table);card.append(items);
   const line=el('div',undefined,'preorder-order-totals');
-  for(const [name,value] of [['Заказ',money(total(d))],['Оплачено',money(paid(d))],['Остаток',s==='cancelled'?'—':money(balance(d))],['Валовая прибыль',money(econ.profit)],['Маржа',marginText(econ.margin)]]){
+  for(const [name,value] of [['Валовая прибыль',money(econ.profit)],['Маржа',marginText(econ.margin)]]){
    const x=el('div');x.append(el('small',name),el('strong',value));line.append(x)
   }card.append(line);
   const financial=el('details',undefined,'preorder-cost-detail'),summary=el('summary','Себестоимость и доставка'),costs=el('div',undefined,'preorder-economics');
@@ -165,7 +199,7 @@ async function load(req,onRefresh){
 function clear(){
  seq++;rows=[];request=refresh=pending=null;busy=false;
  $('#preorder-create').hidden=true;$('#preorder-create').open=false;$('#preorder-form').reset();resetItems();
- $('#preorder-create-status').textContent='';$('#preorder-cards').replaceChildren();$('#preorder-search').value='';$('#preorder-filter').value='active';$('#preorder-status').textContent='';
+ $('#preorder-create-status').textContent='';$('#preorder-cards').replaceChildren();$('#preorder-search').value='';$('#preorder-filter').value='active';$('#pre-payment-filter').value='all';$('#pre-paid').textContent=$('#pre-owing').textContent='—';$('#preorder-status').textContent='';
  $('#pre-active').textContent=$('#pre-transit').textContent=$('#pre-debt').textContent='—';$('#pre-unknown').textContent='';
 }
 let itemRows=[];
@@ -179,7 +213,7 @@ function updatePreview(){
   if(received!==null&&received>totalMinor)throw Error('overpaid');
   const d={currency:'RUB',total:totalMinor/100,items,asti_os:{rate_rub_cny:rateValue(form.elements.rate.value),shipping_minor:minor(form.elements.shipping.value,true)}},e=economics(d);
   node.replaceChildren();
-  for(const [name,value] of [['Закупка, ¥',yuanMoney(e.yuan)],['Закупка, ₽',money(e.buy)],['Доставка',money(e.delivery)],['Сумма заказа',money(totalMinor)],['Себестоимость',money(e.cost)],['Валовая прибыль',money(e.profit)],['Маржинальность',marginText(e.margin)],['К оплате',money(received===null?null:totalMinor-received)]]){
+  for(const [name,value] of [['Закупка, ¥',yuanMoney(e.yuan)],['Закупка, ₽',money(e.buy)],['Доставка',money(e.delivery)],['Сумма заказа',money(totalMinor)],['Получено от клиента',money(received)],['Себестоимость',money(e.cost)],['Валовая прибыль',money(e.profit)],['Маржинальность',marginText(e.margin)],['К оплате',money(received===null?null:totalMinor-received)]]){
    const x=el('div');x.append(el('small',name),el('strong',value));node.append(x)
   }
  }catch{node.textContent='Заполните товары и цены, чтобы увидеть расчёт.'}
@@ -214,7 +248,7 @@ function addItem(copy=null){
 }
 function resetItems(){itemRows=[];$('#preorder-item-fields').replaceChildren();addItem()}
 function setup(){
- $('#preorder-new-button').addEventListener('click',openCreate);$('#preorder-search').addEventListener('input',render);$('#preorder-filter').addEventListener('change',render);
+ $('#preorder-new-button').addEventListener('click',openCreate);$('#preorder-search').addEventListener('input',render);$('#preorder-filter').addEventListener('change',render);$('#pre-payment-filter').addEventListener('change',render);
  const form=$('#preorder-form');$('#preorder-add-item').addEventListener('click',()=>addItem());for(const key of ['paid','rate','shipping'])form.elements[key].addEventListener('input',updatePreview);resetItems();form.addEventListener('submit',async e=>{
   e.preventDefault();if(!request||busy)return;const ticket=seq,fields=form.elements,msg=$('#preorder-create-status');let data,id,now;
   try{id=pending?.id||crypto.randomUUID();now=pending?.now||new Date().toISOString();const values={};for(const k of ['client','contact','paid','note','rate','shipping'])values[k]=fields[k].value;values.items=itemValues();data=createData(values,id,now);if(pending&&JSON.stringify(data)!==JSON.stringify(pending.data))throw Error('pending')}
@@ -228,5 +262,5 @@ function setup(){
  });
 }
 if($('#preorder-form')?.elements)setup();
-window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue};
+window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment};
 })();
