@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s);
-let rows=[],canEdit=false,version=0,api=null,busy=false,loaded=false;
+let rows=[],canEdit=false,version=0,api=null,busy=false,loaded=false,pendingSale=null;
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 function variants(p){
  const c=Array.isArray(p.colors)?p.colors:[];
@@ -130,6 +130,54 @@ function setLayout(mode){
  $('#inventory-cards-mode').setAttribute('aria-pressed',String(layout==='cards'));
  $('#inventory-list-mode').setAttribute('aria-pressed',String(layout==='list'));
 }
+function saleMinor(value){
+ const raw=String(value??'').trim().replace(',','.');
+ const m=raw.match(/^(\d{1,10})(?:\.(\d{1,2}))?$/);
+ if(!m)throw Error('amount');
+ const n=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
+ if(!Number.isSafeInteger(n)||n<=0||n>100000000000)throw Error('amount');
+ return n;
+}
+function saleBody(p,v,revenue,cost,id){
+ if(!v||v.n<1||p.status!=='in_stock')throw Error('variant');
+ return {p_request:id,p_product:p.id,p_version:p.updated_at,p_color:v.index,p_size:v.size,p_revenue:saleMinor(revenue),p_cost:saleMinor(cost)};
+}
+function saleEditor(p,options){
+ const d=el('details',undefined,'inventory-details sale-details'),sum=el('summary','Продать 1 шт.'),body=el('div'),select=el('select'),label=el('label','Цвет и размер');
+ const available=options.filter(v=>v.n>0);
+ for(const [i,v] of available.entries()){const o=el('option',v.label+' · '+v.n+' шт.');o.value=String(i);select.append(o)}
+ label.append(select);body.append(label);
+ const revenue=field(body,'Фактически получено, ₽',p.price,'number'),cost=field(body,'Себестоимость с доставкой, ₽','','number');
+ const info=el('p','Списание произойдёт только после подтверждения оплаченной продажи.','hint'),profit=el('p','Валовая прибыль: —','sale-profit'),note=el('p','','hint');
+ function calc(){try{profit.textContent='Валовая прибыль: '+money((saleMinor(revenue.value)-saleMinor(cost.value))/100,'₽')}catch{profit.textContent='Валовая прибыль: —'}}
+ revenue.addEventListener('input',calc);cost.addEventListener('input',calc);
+ const submit=action('Подтвердить продажу',async()=>{
+  if(busy||!api||!canEdit)return;
+  let payload;
+  try{
+   const candidate=saleBody(p,available[Number(select.value)],revenue.value,cost.value,pendingSale?.p_request||crypto.randomUUID());
+   if(pendingSale&&JSON.stringify(candidate)!==JSON.stringify(pendingSale)){note.textContent='Есть неподтверждённая продажа. Повторите прежние данные или проверьте историю после обновления.';return}
+   payload=candidate;
+  }catch{note.textContent='Введите фактическую цену и себестоимость больше нуля.';return}
+  pendingSale=payload;
+  const ticket=version,session=api;busy=true;submit.disabled=true;select.disabled=revenue.disabled=cost.disabled=true;note.textContent='Сохраняем продажу…';
+  let ok=false;
+  try{
+   const result=await (await session.request('/rest/v1/rpc/asti_os_sell_one','POST',payload)).json();
+   if(ticket!==version)return;
+   if(result?.id!==payload.p_request||!validCount(result.stock_after))throw Error('response');
+   pendingSale=null;ok=true;
+   note.textContent='Продажа записана.';
+  }catch(e){if(ticket===version)note.textContent='Не удалось подтвердить продажу. Не создавайте новую: повторите этот запрос или проверьте историю.'}
+  finally{if(ticket===version){busy=false;submit.disabled=false;select.disabled=revenue.disabled=cost.disabled=false}}
+  if(!ok||ticket!==version)return;
+  await load(session.request,session.refresh);
+  if(version!==ticket+1)return;
+  await session.refresh(true);
+  if(version===ticket+1)$('#stock-editor-status').textContent='Продажа сохранена: остаток, выручка и себестоимость обновлены.';
+ },true);
+ body.append(info,profit,submit,note);d.append(sum,body);return d;
+}
 function render(){
  const out=$('#stock-editor-list');out.replaceChildren();
  const q=$('#stock-editor-search').value.trim().toLocaleLowerCase('ru'),filter=$('#stock-editor-filter').value;
@@ -154,7 +202,7 @@ function render(){
    minus.addEventListener('click',()=>mutate(p,v,-1));plus.addEventListener('click',()=>mutate(p,v,1));
    const controls=el('div',undefined,'inventory-controls');controls.append(minus,count,plus);line.append(label,controls);panel.append(line)
   }
-  if(canEdit)body.append(edits);out.append(card)
+  if(canEdit){if(p.status==='in_stock'&&a.some(v=>v.n>0))edits.prepend(saleEditor(p,a));body.append(edits)}out.append(card)
  }
  if(!out.children.length)out.append(el('p',busy?'Загружаем каталог…':loaded?'Нет товаров по выбранному фильтру.':'Каталог недоступен.','hint'));
 }
@@ -181,6 +229,7 @@ async function load(request,refresh){
 async function mutate(p,v,delta){return save(p,()=>change(p,v,delta))}
 async function save(p,makePatch){
  if(busy||!canEdit||!api)return;
+ if(pendingSale){$('#stock-editor-status').textContent='Сначала подтвердите или проверьте предыдущую продажу.';return;}
  const ticket=version,session=api;busy=true;render();
  let message='';
  try{
@@ -197,12 +246,12 @@ async function save(p,makePatch){
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
-function clear(){version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
+function clear(){pendingSale=null;version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
 $('#inventory-category').addEventListener('change',render);
 $('#inventory-sort').addEventListener('change',render);
 $('#inventory-cards-mode').addEventListener('click',()=>setLayout('cards'));
 $('#inventory-list-mode').addEventListener('click',()=>setLayout('list'));
-window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts};
+window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts,saleMinor,saleBody};
 })();
