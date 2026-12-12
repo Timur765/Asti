@@ -333,3 +333,18 @@ test('grouped purchase preserves individual variants and sums the actual planned
  const missing=api.purchaseBatch(input,[{...extra,weight:''}]);assert.equal(missing.total_weight_g,null);assert.equal(missing.shipping_estimate_minor,null);assert.equal(missing.goods_minor,494000);
  assert.throws(()=>api.purchaseBatch(input,[{...extra,qty:'-1'}]));
 });
+
+test('planned purchase margin is weighted by revenue and includes delivery',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function purchaseCalculation('),end=source.indexOf('let extraPurchaseRows=',start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({purchaseBatch})',{URL});
+ const input={name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',qty:'2',cny:'70',rate:'13',weight:'0.6',tariff:'400',retail:'2500'};
+ const extra={color:'Белый',size:'L',qty:'3',cny:'80',weight:'0.7',retail:'3000'};
+ const d=api.purchaseBatch(input,[extra]);
+ assert.equal(d.revenue_estimate_minor,1400000);assert.equal(d.total_estimate_minor,626000);assert.equal(d.profit_estimate_minor,774000);
+ assert.ok(Math.abs(d.margin_pct-55.285714285714285)<1e-8);
+ assert.equal(d.variants[0].margin_pct,54);assert.equal(d.variants[1].retail_minor,300000);
+ assert.equal(api.purchaseBatch(input,[{...extra,retail:''}]).margin_pct,null);
+ assert.equal(api.purchaseBatch(input,[{...extra,weight:''}]).profit_estimate_minor,null);
+ assert.ok(api.purchaseBatch({...input,retail:'500'}).margin_pct<0);
+ assert.throws(()=>api.purchaseBatch({...input,retail:'0'}));
+});
