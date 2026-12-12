@@ -81,7 +81,7 @@ def private_finance():
     return data
 
 def period_metrics(p):
-    if not p or not p.get("records"):
+    if not p or not p.get("records") or not (p["sale_records"] or p["cogs_records"] or p["expense"]):
         return None,None,None,None
     revenue=p["sale"] if p["sale_records"] else None
     expense=p["expense"]+p["cogs"]
@@ -153,10 +153,11 @@ def render(rows, home, cat, stamp, finance=None):
     txt(76,207,fit(rub_minor(net),530,61,True),61,True,cream)
     txt(76,293,"Расчётная прибыль по журналу" if net is not None else "Нет полных финансовых записей",23,color=muted)
     # Keep the right side visually quiet instead of drawing a fictional trend.
-    for j in range(3):
-        hline(654,198+j*37,1008)
-    txt(831,202,"Чистая прибыль за месяц",20,color=muted,anchor="ma")
-    txt(831,244,fit(rub_minor(mn),345,36,True),36,True,cream,anchor="ma")
+    txt(654,172,"Выручка за месяц",19,color=muted)
+    txt(1008,200,fit(rub_minor(mr),345,28,True),28,True,cream,anchor="ra")
+    hline(654,238,1008)
+    txt(654,252,"Чистая прибыль за месяц",19,color=muted)
+    txt(1008,278,fit(rub_minor(mn),345,28,True),28,True,cream,anchor="ra")
     # Three KPI cards, in the same position as the reference.
     for i,(label,value,sub) in enumerate([
         ("Выручка",rub_minor(revenue),"Оплаченные продажи"),
@@ -200,7 +201,7 @@ def render(rows, home, cat, stamp, finance=None):
             prev=(x,y)
     else:
         d.rounded_rectangle((338,679,788,731),radius=15,fill="#252729",outline=line)
-        txt(563,693,"Нет записей о продажах",22,color=muted,anchor="ma")
+        txt(563,693,"Нет записей о продажах" if finance is not None else "Финансы недоступны",22,color=muted,anchor="ma")
     # Inventory donut uses the actual share of low-stock cards.
     card(35,852,516,391)
     card(568,852,477,391)
@@ -311,7 +312,10 @@ def main():
             finance=private_finance()
             print("FINANCE CONNECTED (private chat)")
         except Exception:
-            print("FINANCE UNAVAILABLE: sending inventory only")
+            print("FINANCE UNAVAILABLE: check private chat and server key")
+            if "--require-finance" in sys.argv:
+                sys.exit(2)
+            print("Sending inventory only")
     png=render(rows,home,cat,stamp,finance)
     if "--send" in sys.argv:
         send(png,stamp)
