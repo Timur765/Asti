@@ -8,7 +8,7 @@ function harness(p,fetcher){
  const $=s=>{if(!nodes.has(s))nodes.set(s,el());return nodes.get(s)};
  const document={querySelector:$,createElement:el,addEventListener(){}};
  const window={ASTI_CONFIG:{SUPABASE_URL:'https://vmxpylqftsjyzlavoqfj.supabase.co',SUPABASE_ANON_KEY:'test-public-key'},addEventListener(){}};
- const ctx={document,window,URL,URLSearchParams,fetch:fetcher,Intl,Date,console,localStorage:{getItem(){return null},setItem(){}}};
+ const ctx={document,window,URL,URLSearchParams,fetch:fetcher,Intl,Date,console,crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000001'},localStorage:{getItem(){return null},setItem(){}}};
  vm.runInNewContext(read(p),ctx);
  return $;
 }
@@ -56,4 +56,27 @@ test('local dashboard syntax and finance calculation',()=>{
  const ctx={document,localStorage:{getItem(){return null},setItem(){}},Intl,Date,console};
  const result=vm.runInNewContext(source+'\nJSON.stringify(stats([{revenue:4500,cost:1900}],[{amount:500}]))',ctx);
  assert.equal(JSON.parse(result).net,2100);
+});
+
+test('shared ledger separates purchases from profit and saves only actual operations',async()=>{
+ const entries=[{day:'2026-12-12',kind:'contribution',partner:'timur',amount_minor:1000000,note:'test'},{day:'2026-12-12',kind:'purchase',partner:null,amount_minor:400000,note:'test'},{day:'2026-12-12',kind:'shipping',partner:null,amount_minor:100000,note:'test'},{day:'2026-12-12',kind:'sale',partner:null,amount_minor:250000,note:'test'},{day:'2026-12-12',kind:'cogs',partner:null,amount_minor:150000,note:'test'},{day:'2026-12-12',kind:'expense',partner:null,amount_minor:20000,note:'test'}];
+ let posts=0,attemptId;
+ const $=harness('js/asti-os-finance.js',async(url,options)=>{
+ if(url.includes('/auth/'))return response({access_token:'dummy-token'});
+ if(url.includes('/rpc/'))return response(true);
+ if(url.includes('/rest/v1/products?')||url.includes('fin_docs?'))return response([]);
+ if(url.includes('/rest/v1/asti_os_ledger?')){
+ assert.equal(options.headers.Authorization,'Bearer dummy-token');
+ if(options.method==='POST'){const body=JSON.parse(options.body);posts++;if(posts===1){attemptId=body.id;throw Error('network')}assert.equal(body.id,attemptId);assert.equal(body.amount_minor,12345);assert.equal(body.partner,'said');entries.push(body);return response(null)}
+ return response(entries);
+ }throw Error('unexpected request');
+ });
+ await login($);
+ const amounts=$('#ledger-metrics').children.map(c=>c.children[1].textContent.replace(/\s/g,''));
+ assert.equal(amounts[6],'1000,00₽');assert.equal(amounts[8],'800,00₽');assert.equal(amounts[9],'7300,00₽');
+ const form=$('#ledger-form');form.elements={kind:{value:'contribution'},partner:{value:'said'},day:{value:'2026-12-12'},note:{value:'test'},amount:{value:'123,45'},correction:{checked:false}};form.reset=()=>{};
+ const e={preventDefault(){},currentTarget:form};
+ await form.handlers.submit(e);assert.match($('#ledger-status').textContent,/не подтверждено/);
+ await form.handlers.submit(e);assert.equal(posts,2);assert.match($('#ledger-status').textContent,/сохранена/);assert.equal($('#ledger-rows').children.length,7);
+ $('#logout').handlers.click();assert.equal($('#ledger-rows').children.length,0);assert.equal($('#ledger-form').hidden,true);
 });
