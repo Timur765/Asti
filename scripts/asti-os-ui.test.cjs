@@ -270,3 +270,15 @@ test('preorder financial forecast excludes archives and tracks unknown costs sep
  const missing=createData({...input,items:[{...input.items[0],weight:''}],paid:''},'id2','2026-12-13T10:00:00Z');
  const x=financeForecast([{data:d},{data:missing}]);assert.equal(x.cost.unknown,1);assert.equal(x.profit.unknown,1);assert.equal(x.paidUnknown,1);assert.equal(x.unknown,1);assert.equal(x.total.sum,1200000);
 });
+
+test('journal filters by operation and actual date without changing financial totals',()=>{
+ const source=read('js/asti-os-finance.js');
+ const start=source.indexOf('const ledgerGroups='),end=source.indexOf('function renderLedgerRows()',start);
+ assert.ok(start>=0&&end>start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({filterLedger})',{kinds:{sale:'Продажа',cogs:'Себестоимость',purchase:'Закупка',shipping:'Доставка',expense:'Расход',contribution:'Вложение',repayment:'Возврат'},partners:{timur:'Тимур',said:'Саид'},Date});
+ const rows=[{day:'2026-12-13',kind:'sale',amount_minor:300000,note:'Брюки'},{day:'2026-12-12',kind:'purchase',amount_minor:200000,note:'Партия'},{day:'2026-12-07',kind:'shipping',amount_minor:40000,note:'Китай'},{day:'2026-12-06',kind:'purchase',amount_minor:100000,note:'Старая партия'},{day:'2026-12-13',kind:'contribution',partner:'said',amount_minor:100000,note:'Вклад'}];
+ assert.equal(api.filterLedger(rows,'purchase','','week','2026-12-13').length,2);
+ assert.equal(api.filterLedger(rows,'sale','брюки','today','2026-12-13').length,1);
+ assert.equal(api.filterLedger(rows,'partners','саид','month','2026-12-13').length,1);
+ assert.equal(api.filterLedger(rows,'all','','all','2026-12-13').length,5);
+});
