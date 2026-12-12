@@ -310,3 +310,15 @@ test('quick sale only offers available products with known variants',()=>{
  assert.equal(sellableProducts([{...p,stock:0,status:'out_of_stock'}],'').length,0);
  assert.equal(sellableProducts([{...p,stock:3}],'').length,0);
 });
+
+test('purchase details retain supplier URL, variant, weight and tariff without changing actual cash amount',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function purchaseCalculation('),end=source.indexOf('const purchaseKeys=',start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({purchaseDetails})',{URL});
+ const input={name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',comment:'Артикул 123',link:'https://example.com/product?id=123',qty:'4',cny:'70',rate:'13',weight:'0.6',tariff:'400'};
+ const d=api.purchaseDetails(input);
+ assert.equal(d.link,input.link);assert.equal(d.color,'Чёрный');assert.equal(d.size,'M');assert.equal(d.weight_g,600);assert.equal(d.goods_minor,364000);assert.equal(d.shipping_estimate_minor,96000);assert.equal(d.total_estimate_minor,460000);
+ assert.equal(api.purchaseDetails({...input,tariff:''}).shipping_estimate_minor,null);
+ assert.equal(api.purchaseDetails({...input,tariff:''}).weight_g,600);
+ assert.throws(()=>api.purchaseDetails({...input,link:'javascript:alert(1)'}));
+ assert.throws(()=>api.purchaseDetails({...input,weight:'-1',tariff:''}));
+});
