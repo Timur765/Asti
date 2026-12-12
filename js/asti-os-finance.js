@@ -4,16 +4,16 @@ const $=s=>document.querySelector(s),cfg=window.ASTI_CONFIG;
 let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null,ledgerTab='all';
 const origin='https://vmxpylqftsjyzlavoqfj.supabase.co';
 const SESSION_KEY='asti-os-session-v1';
-let refreshToken=null,expiresAt=0,renewing=null;
+let refreshToken=null,expiresAt=0,renewing=null,sessionSaved=false;
 function storedSession(){
  try{const x=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');return x&&typeof x.access_token==='string'&&x.access_token&&typeof x.refresh_token==='string'&&x.refresh_token&&Number.isFinite(x.expires_at)?x:null}catch{return null}
 }
-function forgetSession(){try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
+function forgetSession(){sessionSaved=false;try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
 function saveSession(s){
  if(typeof s?.access_token!=='string'||!s.access_token)throw Error('session');
  token=s.access_token;refreshToken=typeof s.refresh_token==='string'&&s.refresh_token?s.refresh_token:null;
  expiresAt=Number(s.expires_at)|| (Number(s.expires_in)>0?Math.floor(Date.now()/1000)+Number(s.expires_in):0);
- if(refreshToken&&expiresAt>0){try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({access_token:token,refresh_token:refreshToken,expires_at:expiresAt}))}catch{}}
+ if(refreshToken&&expiresAt>0){try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({access_token:token,refresh_token:refreshToken,expires_at:expiresAt}));sessionSaved=Boolean(storedSession())}catch{sessionSaved=false}}
  else forgetSession();
 }
 async function ensureSession(){
@@ -44,7 +44,7 @@ function group(rows){
  return [...groups.values()];
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',open:'Активный',unknown:'Не указан'};
-function setStatus(s){$('#status').textContent=s}
+function setStatus(s){$('#status').textContent=s;const hint=$('#login-message');if(hint)hint.textContent=s}
 function clear(forget=true){if(forget)forgetSession();token=null;refreshToken=null;expiresAt=0;renewing=null;seq++;clearSupplies();ledgerTab='all';if($('#ledger-search'))$('#ledger-search').value='';if($('#ledger-period'))$('#ledger-period').value='all';if($('#ledger-filter-status'))$('#ledger-filter-status').textContent='';if(window.ASTIPreorders)window.ASTIPreorders.clear();if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;resetPurchase();renderMoneyGuide();if($('#purchase-calc'))$('#purchase-calc').hidden=true;$('#ledger-form').reset?.();backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
@@ -61,7 +61,7 @@ async function request(path,method='GET',body,auth=token,extra={}){
  if(auth)headers.Authorization='Bearer '+auth;
  if(body!==undefined)headers['Content-Type']='application/json';
  const res=await fetch(origin+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error'});
- if(!res.ok){const e=Error('request');e.status=res.status;throw e}
+ if(!res.ok){const e=Error('request');e.status=res.status;if(path.startsWith('/auth/')){try{const data=await res.json();e.code=typeof data.error_code==='string'?data.error_code:undefined}catch{}}throw e}
  return res;
 }
 function publishStock(){window.dispatchEvent?.(new CustomEvent('asti-stock',{detail:stock.filter(r=>r.stock<=2).slice(0,5).map(r=>({name:r.name,stock:r.stock}))}))}
@@ -452,7 +452,7 @@ async function load(ticket){
  if(!complete)throw Error('limit');
  await loadStock(ticket);if(ticket!==seq)return;
  await loadLedger(ticket);if(ticket!==seq)return;
- renderPreorders(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
+ renderPreorders(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU')+(sessionSaved?' · Вход сохранён в этой вкладке':' · Вход не сохранён: браузер или сервер не предоставил данные сессии'));
  const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};
  if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,rows=>{if(token&&ticket===seq)renderPreorders(rows)});if(ticket!==seq)return;updatePurchaseCalc()}
  if(window.ASTIStockEditor){await loadSalesHistory(ticket);if(ticket!==seq)return;await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}});}
@@ -462,7 +462,7 @@ $('#login').addEventListener('submit',async e=>{
  e.preventDefault();if(busy)return;lock(true);const ticket=++seq;const form=e.currentTarget;
  let password=form.elements.password.value;const email=form.elements.email.value.trim();form.elements.password.value='';
  try{setStatus('Проверяем доступ…');const res=await request('/auth/v1/token?grant_type=password','POST',{email,password},null);password='';const session=await res.json();if(ticket!==seq)return;saveSession(session);await load(ticket)}
- catch(e){if(ticket===seq){clear();setStatus('Вход или загрузка не удались. Проверьте учётную запись и соединение.')}}finally{password='';lock(false)}
+ catch(e){if(ticket===seq){clear(invalidSession(e));setStatus(e.code==='invalid_credentials'?'Неверный email или пароль. Проверьте раскладку и сохранённый пароль.':invalidSession(e)?'Сервер отклонил вход. Проверьте учётную запись.':'Не удалось загрузить данные. Проверьте соединение и повторите вход.')}}finally{password='';lock(false)}
 });
 $('#refresh').addEventListener('click',async()=>{if(busy||!token)return;lock(true);const ticket=seq;try{await load(ticket)}catch(e){if(ticket===seq){if(invalidSession(e)){clear();setStatus('Сессия истекла. Войдите снова.')}else setStatus('Не удалось обновить данные. Повторите попытку.')}}finally{lock(false)}});
 $('#logout').addEventListener('click',()=>{const access=token;clear();setStatus('Вы вышли из ASTI OS.');if(access)request('/auth/v1/logout?scope=local','POST',undefined,access).catch(()=>{})});
@@ -473,6 +473,6 @@ async function restoreSession(){
  catch(e){if(ticket===seq){clear(invalidSession(e));setStatus(invalidSession(e)?'Сессия истекла. Войдите снова.':'Не удалось восстановить вход. Обновите страницу или войдите снова.')}}
  finally{lock(false)}
 }
-restoreSession();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',restoreSession,{once:true});else restoreSession();
 window.addEventListener('pageshow',e=>{if(e.persisted&&!token)restoreSession()});
 })();
