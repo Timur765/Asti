@@ -82,8 +82,9 @@ function action(txt,fn,primary=false){const b=el('button',txt,primary?'primary':
 function editor(p){
  const d=el('details',undefined,'inventory-details'),sum=el('summary','Изменить карточку'),body=el('div');
  const name=field(body,'Название',p.name),retail=field(body,'Цена продажи, ₽',p.price,'number'),old=field(body,'Старая цена, ₽',p.old_price,'number'),source=field(body,'Цена закупки, ¥',p.source_price_cny,'number');
+ const catLabel=el('label','Тип вещи'),cat=el('select');for(const [key,name] of Object.entries(CATEGORY_NAMES)){const o=el('option',name);o.value=key;cat.append(o)}if(!Object.hasOwn(CATEGORY_NAMES,p.category)){const o=el('option',p.category||'Не указан');o.value=p.category||'';cat.append(o)}cat.value=p.category||'';catLabel.append(cat);body.append(catLabel);
  const note=el('p','','hint');body.append(action('Сохранить цены и название',()=>{
-  try{const patch=detailsPatch({name:name.value,price:retail.value,old_price:old.value,source_price_cny:source.value});save(p,()=>patch)}
+  try{const patch=detailsPatch({name:name.value,price:retail.value,old_price:old.value,source_price_cny:source.value});if(cat.value&&cat.value!==p.category)patch.category=cat.value;save(p,()=>patch)}
   catch(e){note.textContent='Проверьте название и цены. Рубли — целые числа, юани — до двух знаков после запятой.'}
  },true),note);
  d.append(sum,body);return d;
@@ -165,6 +166,7 @@ function setupProductForm(){
  });
 }
 let layout='cards';
+const selection=new Map();
 function filterProducts(items,q,filter,category,sort){
  const result=items.filter(p=>[p.name,p.category,CATEGORY_NAMES[p.category],...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(!category||p.category===category)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
  const byName=(a,b)=>a.name.localeCompare(b.name,'ru');
@@ -198,7 +200,7 @@ function saleEditor(p,options){
  const d=el('details',undefined,'inventory-details sale-details'),sum=el('summary','Продать 1 шт.'),body=el('div'),select=el('select'),label=el('label','Цвет и размер');
  const available=options.filter(v=>v.n>0);
  for(const [i,v] of available.entries()){const o=el('option',v.label+' · '+v.n+' шт.');o.value=String(i);select.append(o)}
- label.append(select);body.append(label);
+ const chosen=selection.get(p.id);const chosenIndex=available.findIndex(v=>v.index===chosen?.index&&v.size===chosen?.size);if(chosenIndex>=0)select.value=String(chosenIndex);d.addEventListener('toggle',()=>{if(d.open){const pick=selection.get(p.id),i=available.findIndex(v=>v.index===pick?.index&&v.size===pick?.size);if(i>=0)select.value=String(i)}});label.append(select);body.append(label);
  const revenue=field(body,'Фактически получено, ₽',p.price,'number'),cost=field(body,'Себестоимость с доставкой, ₽','','number');
  const info=el('p','Списание произойдёт только после подтверждения оплаченной продажи.','hint'),profit=el('p','Валовая прибыль: —','sale-profit'),note=el('p','','hint');
  function calc(){try{profit.textContent='Валовая прибыль: '+money((saleMinor(revenue.value)-saleMinor(cost.value))/100,'₽')}catch{profit.textContent='Валовая прибыль: —'}}
@@ -248,13 +250,37 @@ function render(){
   const edits=el('div',undefined,'inventory-edits');if(canEdit){edits.append(editor(p));const alloc=allocationEditor(p);if(alloc)edits.append(alloc)}
   const a=variants(p),panel=el('div',undefined,'variant-panel');body.append(panel);
   if(!a){panel.append(el('p','Уточните остатки по цветам и размерам.','inventory-hint'));if(canEdit)body.append(edits);out.append(card);continue}
-  const vh=el('div',undefined,'variant-heading');vh.append(el('span','Цвет / размер'),el('span','Кол-во'));panel.append(vh);
-  for(const v of a){
-   const line=el('div',undefined,'inventory-variant'),label=el('span',v.label),minus=el('button','−'),count=el('strong',String(v.n)),plus=el('button','+');
-   minus.type=plus.type='button';minus.disabled=busy||!canEdit||v.n===0;plus.disabled=busy||!canEdit;minus.setAttribute('aria-label','Убрать одну единицу: '+p.name+' '+v.label);plus.setAttribute('aria-label','Добавить одну единицу: '+p.name+' '+v.label);
-   minus.addEventListener('click',()=>mutate(p,v,-1));plus.addEventListener('click',()=>mutate(p,v,1));
-   const controls=el('div',undefined,'inventory-controls');controls.append(minus,count,plus);line.append(label,controls);panel.append(line)
+  // Keep selection when refreshing the catalogue after each successful edit.
+  const groups=[...new Set(a.map(v=>v.index))];
+  const saved=selection.get(p.id)||{};
+  let color=groups.includes(saved.index)?saved.index:groups[0];
+  let active=a.find(v=>v.index===color&&v.size===saved.size)||a.find(v=>v.index===color);
+  const controlsRoot=el('div',undefined,'quick-variants');panel.append(controlsRoot);
+  function draw(){
+   selection.set(p.id,{index:color,size:active.size});
+   controlsRoot.replaceChildren();
+   const colors=el('div',undefined,'quick-chips');
+   for(const idx of groups){
+    const c=p.colors?.[idx<0?0:idx],b=el('button',c?.name||'Общий остаток','quick-chip');
+    b.type='button';b.setAttribute('aria-pressed',String(idx===color));
+    if(/^#[0-9a-f]{6}$/i.test(c?.hex||'')){const dot=el('i');dot.style.backgroundColor=c.hex;b.prepend(dot)}
+    b.onclick=()=>{color=idx;active=a.find(v=>v.index===idx&&v.size===active.size)||a.find(v=>v.index===idx);draw()};
+    colors.append(b);
+   }
+   controlsRoot.append(el('small','Цвет'),colors);
+   const sizes=el('div',undefined,'quick-chips');
+   for(const v of a.filter(x=>x.index===color)){
+    const b=el('button',v.size||p.sizes?.join(' ')||'ONE SIZE','quick-chip size-chip');
+    b.append(el('small',v.n+' шт.'));b.type='button';b.setAttribute('aria-pressed',String(active===v));b.onclick=()=>{active=v;draw()};sizes.append(b);
+   }
+   controlsRoot.append(el('small','Размер'),sizes);
+   const line=el('div',undefined,'inventory-variant'),label=el('span',active.label),minus=el('button','−'),count=el('strong',String(active.n)),plus=el('button','+');
+   minus.type=plus.type='button';minus.disabled=busy||!canEdit||active.n===0;plus.disabled=busy||!canEdit;
+   minus.setAttribute('aria-label','Убрать одну единицу: '+p.name+' '+active.label);plus.setAttribute('aria-label','Добавить одну единицу: '+p.name+' '+active.label);
+   minus.onclick=()=>mutate(p,active,-1);plus.onclick=()=>mutate(p,active,1);
+   const controls=el('div',undefined,'inventory-controls');controls.append(minus,count,plus);line.append(label,controls);controlsRoot.append(line);
   }
+  draw();
   if(canEdit){if(p.status==='in_stock'&&a.some(v=>v.n>0))edits.prepend(saleEditor(p,a));body.append(edits)}out.append(card)
  }
  if(!out.children.length)out.append(el('p',busy?'Загружаем каталог…':loaded?'Нет товаров по выбранному фильтру.':'Каталог недоступен.','hint'));
@@ -301,7 +327,7 @@ async function save(p,makePatch){
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
-function clear(){pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
+function clear(){selection.clear();pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
 $('#inventory-category').addEventListener('change',render);
