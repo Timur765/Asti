@@ -105,20 +105,36 @@ async function load(req,onRefresh){
 }
 function clear(){
  seq++;rows=[];request=refresh=pending=null;busy=false;
- $('#preorder-create').hidden=true;$('#preorder-create').open=false;$('#preorder-form').reset();
+ $('#preorder-create').hidden=true;$('#preorder-create').open=false;$('#preorder-form').reset();resetItems();
  $('#preorder-create-status').textContent='';$('#preorder-cards').replaceChildren();$('#preorder-search').value='';$('#preorder-filter').value='active';$('#preorder-status').textContent='';
  $('#pre-active').textContent=$('#pre-transit').textContent=$('#pre-debt').textContent='—';$('#pre-unknown').textContent='';
 }
+let itemRows=[];
+function itemText(){
+ return itemRows.map(row=>row.fields.map(f=>{const v=f.value.trim();if(/[|\r\n]/.test(v))throw Error('item_chars');return v}).join(' | ')).join('\n');
+}
+function updatePreview(){
+ const node=$('#preorder-preview');try{const {totalMinor}=itemsFromText(itemText()),received=minor($('#preorder-form').elements.paid.value,true);if(received!==null&&received>totalMinor)throw Error('overpaid');node.textContent='Сумма: '+money(totalMinor)+' · К оплате: '+money(received===null?null:totalMinor-received)}catch{node.textContent='Заполните товары и цены, чтобы увидеть сумму.'}
+}
+function addItem(){
+ const root=$('#preorder-item-fields');if(itemRows.length>=100)return;
+ const node=el('div',undefined,'preorder-item-fields'),fields=[];
+ for(const [label,type,initial] of [['Название','text',''],['Цвет','text',''],['Размер','text',''],['Кол-во','number','1'],['Цена, ₽','number','']]){
+  const i=field(node,label,initial,type);if(label==='Кол-во'){i.min='1';i.step='1'}if(label==='Цена, ₽')i.min='0.01';i.addEventListener('input',updatePreview);fields.push(i)
+ }
+ const row={node,fields},remove=el('button','Убрать');remove.type='button';remove.addEventListener('click',()=>{if(itemRows.length===1)return;itemRows=itemRows.filter(r=>r!==row);node.remove();updatePreview()});node.append(remove);itemRows.push(row);root.append(node);updatePreview();
+}
+function resetItems(){itemRows=[];$('#preorder-item-fields').replaceChildren();addItem()}
 function setup(){
  $('#preorder-search').addEventListener('input',render);$('#preorder-filter').addEventListener('change',render);
- const form=$('#preorder-form');form.addEventListener('submit',async e=>{
+ const form=$('#preorder-form');$('#preorder-add-item').addEventListener('click',addItem);form.elements.paid.addEventListener('input',updatePreview);resetItems();form.addEventListener('submit',async e=>{
   e.preventDefault();if(!request||busy)return;const ticket=seq,fields=form.elements,msg=$('#preorder-create-status');let data,id,now;
-  try{id=pending?.id||crypto.randomUUID();now=pending?.now||new Date().toISOString();const values={};for(const k of ['client','contact','items','paid','note'])values[k]=fields[k].value;data=createData(values,id,now);if(pending&&JSON.stringify(data)!==JSON.stringify(pending.data))throw Error('pending')}
+  try{id=pending?.id||crypto.randomUUID();now=pending?.now||new Date().toISOString();const values={};for(const k of ['client','contact','paid','note'])values[k]=fields[k].value;values.items=itemText();data=createData(values,id,now);if(pending&&JSON.stringify(data)!==JSON.stringify(pending.data))throw Error('pending')}
   catch{msg.textContent='Проверьте клиента, товары, количество, цены и оплату. Не меняйте данные неподтверждённой отправки.';return}
   pending={id,now,data};busy=true;fields.submit.disabled=true;msg.textContent='Сохраняем…';
   try{const result=await (await request('/rest/v1/fin_docs?on_conflict=col,id','POST',{col:'preorders',id,data,updated_at:now},undefined,{Prefer:'resolution=ignore-duplicates,return=representation'})).json();
    if(ticket!==seq)return;if(!Array.isArray(result))throw Error('result');if(result.length===0){const q=new URLSearchParams({col:'eq.preorders',id:'eq.'+id,select:'id'});const check=await (await request('/rest/v1/fin_docs?'+q)).json();if(!Array.isArray(check)||check.length!==1)throw Error('missing')}else if(result.length!==1||result[0].id!==id)throw Error('result');
-   if(ticket!==seq)return;pending=null;form.reset();await reload();if(ticket===seq)msg.textContent='Предзаказ добавлен.';
+   if(ticket!==seq)return;pending=null;form.reset();resetItems();await reload();if(ticket===seq)msg.textContent='Предзаказ добавлен.';
   }catch{if(ticket===seq)msg.textContent='Не удалось подтвердить запись. Повторите с теми же данными, чтобы не создать дубль.'}
   finally{if(ticket===seq){busy=false;fields.submit.disabled=false}}
  });
