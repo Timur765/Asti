@@ -5,7 +5,7 @@ const names=['overview','stock','preorders','finance'];
 const kindNames={sale:'sale',expense:'expense',purchase:'purchase',contribution:'contribution',shipping:'shipping'};
 const tabs=['all','sale','purchase','expense','partners','analytics'];
 const tabNames={all:'Общий финансовый журнал',sale:'Операции продаж',purchase:'Закупки и доставка',expense:'Расходы',partners:'Вложения и возвраты'};
-const tabHints={all:'Выберите тип операции или отдельный раздел.',sale:'Для продажи товара из каталога используйте «+ Продать» выше. Запись вручную — только для продаж вне склада, без списания товара.',purchase:'Записывайте только уже оплаченные закупки и доставку. Поступление товаров на склад оформляется отдельно.',expense:'Записывайте фактические расходы бизнеса, без повторного учёта закупок и доставки.',partners:'Выберите партнёра и тип операции: вложение или возврат.'};
+const tabHints={all:'Выберите тип операции или отдельный раздел.',sale:'Выбирайте товар в форме продажи выше. Запись вручную — только для продаж вне склада, без списания товара.',purchase:'Введите количество и цену в юанях, проверьте расчёт и запишите фактическую оплату. Поступление на склад — отдельно.',expense:'Записывайте фактические расходы бизнеса, без повторного учёта закупок и доставки.',partners:'Выберите партнёра и тип операции: вложение или возврат.'};
 let finTab='all';
 let current='overview',lowItems=[];
 window.addEventListener('asti-stock',e=>{lowItems=Array.isArray(e.detail)?e.detail:[];sync()});
@@ -48,7 +48,7 @@ $('#open-stock').addEventListener('click',()=>show('stock'));
 function setFinanceTab(tab){
  if(!tabs.includes(tab))return;finTab=tab;
  for(const t of tabs)$('[data-fin-tab="'+t+'"]')?.setAttribute('aria-pressed',String(t===tab));
- $('#finance-forecast').hidden=tab!=='all';
+ $('#finance-money').hidden=tab!=='all';$('#finance-forecast').hidden=tab!=='all';
  $('#finance-sales').hidden=tab!=='sale';
  $('#finance-journal').hidden=tab==='analytics';
  $('#finance-export').hidden=tab!=='all';
@@ -72,14 +72,14 @@ function pick(kind,focus){
 function quick(kind){
  if($('#ledger-form').hidden||$('#workspace').hidden)return;
  show('finance');setFinanceTab(kind==='contribution'||kind==='repayment'?'partners':kind==='shipping'?'purchase':kind);
- pick(kind,kind!=='sale');
+ pick(kind,kind!=='sale');if(kind==='sale')window.ASTIStockEditor?.openQuickSale?.();
 }
 for(const t of tabs)$('[data-fin-tab="'+t+'"]')?.addEventListener('click',()=>{
  if($('#workspace').hidden)return;setFinanceTab(t);
  const defaults={sale:'sale',purchase:'purchase',expense:'expense',partners:'contribution'};
- if(defaults[t])pick(defaults[t],false);
+ if(defaults[t])pick(defaults[t],false);if(t==='sale')window.ASTIStockEditor?.openQuickSale?.();
 });
-$('#finance-sell-stock').addEventListener('click',()=>{show('stock');$('#stock-editor-search')?.focus?.()});
+$('#finance-sell-stock').addEventListener('click',()=>window.ASTIStockEditor?.openQuickSale?.());
 $('#quick-preorder').addEventListener('click',()=>{show('preorders');$('#preorder-new-button').click?.()});
 for(const k of Object.keys(kindNames))$('#quick-'+k).addEventListener('click',()=>quick(k));
 $('#stock-purchase').addEventListener('click',()=>quick('purchase'));
