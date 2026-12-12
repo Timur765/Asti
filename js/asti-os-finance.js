@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;stock=[];ledger=[];pending=null;$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;stock=[];ledger=[];pending=null;clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -48,9 +48,9 @@ async function loadStock(ticket){
  const batch=await (await request('/rest/v1/products?'+q+'&limit=200&offset='+offset)).json();
  if(ticket!==seq)return;
  if(!Array.isArray(batch)||!batch.every(r=>typeof r.name==='string'&&Number.isSafeInteger(r.stock)&&r.stock>0&&(r.price===null||(typeof r.price==='number'&&Number.isFinite(r.price)))))throw Error('format');
- rows.push(...batch);if(batch.length<200){stock=rows.sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name,'ru'));renderStock();$('#stock-status').textContent='Актуальные опубликованные остатки';return}
+ rows.push(...batch);if(batch.length<200){stock=rows.sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name,'ru'));renderStock();$('#stock-status').textContent='Актуальные опубликованные остатки';renderRestock();return}
  }throw Error('limit');
- }catch(e){if(ticket===seq){stock=[];$('#stock-metrics').replaceChildren();$('#stock-rows').replaceChildren();$('#stock-status').textContent='Склад недоступен. Обновите позже.';}}
+ }catch(e){if(ticket===seq){stock=[];clearRestock();$('#stock-metrics').replaceChildren();$('#stock-rows').replaceChildren();$('#stock-status').textContent='Склад недоступен. Обновите позже.';}}
 }
 $('#stock-search').addEventListener('input',()=>{if(token&&!$('#workspace').hidden&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderStock()});
 
@@ -79,9 +79,9 @@ async function loadLedger(ticket){
  const batch=await (await request('/rest/v1/asti_os_ledger?'+q+'&limit=200&offset='+offset)).json();
  if(ticket!==seq)return false;
  if(!Array.isArray(batch)||!batch.every(r=>Object.hasOwn(kinds,r.kind)&&Number.isSafeInteger(r.amount_minor)&&r.amount_minor!==0&&(!['contribution','repayment'].includes(r.kind)||Object.hasOwn(partners,r.partner))))throw Error('format');
- rows.push(...batch);if(batch.length<200){ledger=rows;ledgerRender();$('#ledger-status').textContent=rows.length?'Общий журнал обновлён.':'Журнал пуст. Добавьте первую фактическую операцию.';$('#ledger-form').hidden=false;return true}
+ rows.push(...batch);if(batch.length<200){ledger=rows;ledgerRender();renderAnalytics();$('#ledger-status').textContent=rows.length?'Общий журнал обновлён.':'Журнал пуст. Добавьте первую фактическую операцию.';$('#ledger-form').hidden=false;return true}
  }throw Error('limit')
- }catch(e){if(ticket===seq){ledger=[];$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='Журнал недоступен. Проверьте соединение и права доступа.'}return false}
+ }catch(e){if(ticket===seq){ledger=[];clearAnalytics();$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='Журнал недоступен. Проверьте соединение и права доступа.'}return false}
 }
 $('#ledger-kind').addEventListener('change',partnerToggle);
 $('#ledger-day').value=ledgerDate();partnerToggle();
@@ -108,6 +108,34 @@ $('#ledger-form').addEventListener('submit',async e=>{
  }catch(e){if(ticket===seq)$('#ledger-status').textContent='Сохранение не подтверждено. Повторите с теми же данными, чтобы избежать дубля.'}
  finally{lock(false)}
 });
+
+function clearRestock(){$('#restock-rows').replaceChildren();$('#restock-summary').textContent=''}
+function clearAnalytics(){$('#report-metrics').replaceChildren();$('#month-rows').replaceChildren();$('#report-text').value='';$('#report-status').textContent=''}
+function addRow(root,values){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v;tr.append(td)}root.append(tr)}
+function restockPlan(rows,target){if(![2,3,5,10].includes(target))target=3;return rows.filter(r=>r.stock<target).map(r=>({...r,need:target-r.stock}))}
+function renderRestock(){clearRestock();const rows=restockPlan(stock,Number($('#restock-target').value)||3);for(const r of rows)addRow($('#restock-rows'),[r.name,r.stock,r.need]);$('#restock-summary').textContent='Позиций ниже цели: '+rows.length+' · До цели: '+rows.reduce((a,r)=>a+r.need,0)+' шт.'}
+function margin(net,sale){if(sale<=0n)return '—';const v=net*1000n/sale;const a=v<0n?-v:v;return (v<0n?'−':'')+String(a/10n)+','+String(a%10n)+'%'}
+function monthlyTotals(rows){const groups=new Map();for(const r of rows){const key=r.day.slice(0,7);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r)}return [...groups.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,entries])=>({month,...ledgerTotals(entries)}))}
+function renderAnalytics(){
+ clearAnalytics();const month=$('#report-month').value;const filtered=ledger.filter(r=>r.day.startsWith(month));const t=ledgerTotals(filtered);
+ $('#report-status').textContent=filtered.length?'Операций за выбранный месяц: '+filtered.length:'За выбранный месяц нет записей. Это не означает отсутствие продаж.';
+ for(const [name,n] of [['Выручка',rub(t.sale)],['Валовая прибыль',rub(t.gross)],['Расчётная чистая прибыль',rub(t.net)],['Чистая маржа',margin(t.net,t.sale)],['Движение денег',rub(t.cash)]]){
+ const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=n;el.append(label,value);$('#report-metrics').append(el)}
+ for(const m of monthlyTotals(ledger))addRow($('#month-rows'),[m.month,rub(m.sale),rub(m.gross),rub(m.net),margin(m.net,m.sale)]);
+ renderDaily();
+}
+function renderDaily(){
+ const day=$('#report-day').value;const rows=ledger.filter(r=>r.day===day),t=ledgerTotals(rows);
+ const lines=['ASTI — отчёт за '+day,'Операций в журнале: '+rows.length,'Оплаченные продажи: '+rub(t.sale),'Себестоимость продаж: '+rub(t.cogs),'Прочие расходы: '+rub(t.expense),'Расчётная чистая прибыль: '+rub(t.net),'Закупки: '+rub(t.purchase),'Доставка закупок: '+rub(t.shipping),'Движение денег: '+rub(t.cash)];
+ if(!rows.length)lines.push('За эту дату записей нет; фактические показатели неизвестны.');
+ if($('#stock-status').textContent==='Актуальные опубликованные остатки')lines.push('Склад на момент загрузки: '+stock.length+' карточек / '+stock.reduce((a,r)=>a+r.stock,0)+' шт.','Низкий остаток (1–2 шт.): '+stock.filter(r=>r.stock<=2).length+' карточек');
+ else lines.push('Склад: данные недоступны.');
+ $('#report-text').value=lines.join('\n');
+}
+$('#restock-target').addEventListener('change',()=>{if(token&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderRestock()});
+$('#report-month').value=ledgerDate().slice(0,7);$('#report-day').value=ledgerDate();
+$('#report-month').addEventListener('change',()=>{if(token&&!$('#ledger-form').hidden)renderAnalytics()});
+$('#report-day').addEventListener('change',()=>{if(token&&!$('#ledger-form').hidden)renderDaily()});
 
 async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
