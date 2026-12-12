@@ -223,7 +223,13 @@ function saleEditor(p,options,onSaved=null){
  const d=el('details',undefined,'inventory-details sale-details'),sum=el('summary','Продать 1 шт.'),body=el('div'),select=el('select'),label=el('label','Цвет и размер');
  const available=options.filter(v=>v.n>0);
  for(const [i,v] of available.entries()){const o=el('option',v.label+' · '+v.n+' шт.');o.value=String(i);select.append(o)}
- const chosen=selection.get(p.id);const chosenIndex=available.findIndex(v=>v.index===chosen?.index&&v.size===chosen?.size);if(chosenIndex>=0)select.value=String(chosenIndex);d.addEventListener('toggle',()=>{if(d.open){const pick=selection.get(p.id),i=available.findIndex(v=>v.index===pick?.index&&v.size===pick?.size);if(i>=0)select.value=String(i)}});label.append(select);body.append(label);
+ const chosen=selection.get(p.id);const chosenIndex=available.findIndex(v=>v.index===chosen?.index&&v.size===chosen?.size);select.value=String(chosenIndex>=0?chosenIndex:0);d.addEventListener('toggle',()=>{if(d.open){const pick=selection.get(p.id),i=available.findIndex(v=>v.index===pick?.index&&v.size===pick?.size);if(i>=0)select.value=String(i)}});label.append(select);body.append(label);
+ label.hidden=true;
+ const choices=el('div',undefined,'quick-variants'),buttons=[];
+ choices.append(el('small','Цвет и размер'));const chipRow=el('div',undefined,'quick-chips');choices.append(chipRow);
+ function syncChoice(){for(const [i,b] of buttons)b.setAttribute('aria-pressed',String(select.value===String(i)))}
+ for(const [i,v] of available.entries()){const b=el('button',v.label+' · '+v.n+' шт.','quick-chip');b.type='button';b.disabled=busy||!canEdit;b.onclick=()=>{if(busy)return;select.value=String(i);syncChoice()};buttons.push([i,b]);chipRow.append(b)}
+ d.addEventListener('toggle',syncChoice);syncChoice();body.append(choices);
  const revenue=field(body,'Фактически получено, ₽',p.price,'number'),cost=field(body,'Себестоимость с доставкой, ₽','','number');
  const info=el('p','Списание произойдёт только после подтверждения оплаченной продажи.','hint'),profit=el('p','Валовая прибыль: —','sale-profit'),note=el('p','','hint');
  function calc(){try{profit.textContent='Валовая прибыль: '+money((saleMinor(revenue.value)-saleMinor(cost.value))/100,'₽')}catch{profit.textContent='Валовая прибыль: —'}}
