@@ -184,21 +184,38 @@ function updatePreview(){
   }
  }catch{node.textContent='Заполните товары и цены, чтобы увидеть расчёт.'}
 }
-function addItem(){
+function addItem(copy=null){
  const root=$('#preorder-item-fields');if(itemRows.length>=100)return;
  const node=el('div',undefined,'preorder-item-fields'),fields={};
  const heading=el('div',undefined,'preorder-item-heading');heading.append(el('strong','Позиция '+(itemRows.length+1)));
  const remove=el('button','Убрать');remove.type='button';heading.append(remove);node.append(heading);
  const fieldsRoot=el('div',undefined,'preorder-item-grid');node.append(fieldsRoot);
  for(const [key,label,type,initial] of [['name','Название вещи','text',''],['type','Тип вещи','text',''],['link','Ссылка на товар','url',''],['color','Цвет','text',''],['size','Размер','text',''],['qty','Количество','number','1'],['cny','Закупка за шт., ¥','number',''],['rub','Продажа за шт., ₽','number','']]){
-  const i=field(fieldsRoot,label,initial,type);if(key==='qty'){i.min='1';i.step='1'}if(key==='rub')i.min='0.01';if(key==='link')i.parentNode.className='preorder-link-field';if(key==='type'){i.setAttribute('list','preorder-types');i.placeholder='Например, брюки'}if(key==='name')i.required=true;if(key==='rub')i.required=true;i.addEventListener('input',updatePreview);fields[key]=i;
+  const i=field(fieldsRoot,label,copy?.[key]??initial,type);if(key==='qty'){i.min='1';i.step='1'}if(key==='rub')i.min='0.01';if(key==='link')i.parentNode.className='preorder-link-field';if(key==='type'){i.setAttribute('list','preorder-types');i.placeholder='Например, брюки'}if(key==='name')i.required=true;if(key==='rub')i.required=true;i.addEventListener('input',updatePreview);fields[key]=i;
  }
+ const typeList=['Футболка','Поло','Лонгслив','Рубашка','Свитер','Зип-худи','Худи','Брюки','Джинсы','Шорты','Куртка','Бомбер','Пуховик','Обувь','Сумка','Ремень','Аксессуары','Другое'];
+ function chips(key,values,title){
+  const block=el('div',undefined,'preorder-choice'),line=el('div',undefined,'quick-chips');
+  block.append(el('small',title),line);fields[key].parentNode.after(block);
+  const buttons=[];
+  function sync(){for(const [v,b] of buttons)b.setAttribute('aria-pressed',String(fields[key].value===v))}
+  for(const v of values){const b=el('button',v,'quick-chip');b.type='button';b.onclick=()=>{fields[key].value=v;sync();updatePreview()};buttons.push([v,b]);line.append(b)}
+  fields[key].addEventListener('input',sync);sync();
+ }
+ chips('type',typeList,'Быстрый выбор типа вещи');
+ chips('color',['Чёрный','Белый','Серый','Коричневый','Синий','Зелёный','Бежевый'],'Цвет');
+ chips('size',['XS','S','M','L','XL','XXL','ONE SIZE'],'Размер');
+ fields.type.required=true;
+ const counter=el('div',undefined,'quick-chips');
+ for(const delta of [-1,1]){const b=el('button',delta===-1?'−':'+','quick-chip');b.type='button';b.onclick=()=>{fields.qty.value=String(Math.max(1,Math.min(9999,(Number(fields.qty.value)||1)+delta)));updatePreview()};counter.append(b)}
+ fields.qty.parentNode.append(counter);
+ const duplicate=el('button','+ Другой цвет / размер','quick-chip');duplicate.type='button';duplicate.onclick=()=>addItem({...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value])),size:'',qty:'1'});node.append(duplicate);
  const totalLabel=el('div',undefined,'preorder-line-total'),totalValue=el('strong','—');totalLabel.append(el('small','Итого за позицию'),totalValue);node.append(totalLabel);const row={node,fields,total:totalValue};remove.addEventListener('click',()=>{if(itemRows.length===1)return;itemRows=itemRows.filter(r=>r!==row);node.remove();itemRows.forEach((r,i)=>r.node.querySelector('.preorder-item-heading strong').textContent='Позиция '+(i+1));updatePreview()});itemRows.push(row);root.append(node);updatePreview();
 }
 function resetItems(){itemRows=[];$('#preorder-item-fields').replaceChildren();addItem()}
 function setup(){
  $('#preorder-new-button').addEventListener('click',openCreate);$('#preorder-search').addEventListener('input',render);$('#preorder-filter').addEventListener('change',render);
- const form=$('#preorder-form');$('#preorder-add-item').addEventListener('click',addItem);for(const key of ['paid','rate','shipping'])form.elements[key].addEventListener('input',updatePreview);resetItems();form.addEventListener('submit',async e=>{
+ const form=$('#preorder-form');$('#preorder-add-item').addEventListener('click',()=>addItem());for(const key of ['paid','rate','shipping'])form.elements[key].addEventListener('input',updatePreview);resetItems();form.addEventListener('submit',async e=>{
   e.preventDefault();if(!request||busy)return;const ticket=seq,fields=form.elements,msg=$('#preorder-create-status');let data,id,now;
   try{id=pending?.id||crypto.randomUUID();now=pending?.now||new Date().toISOString();const values={};for(const k of ['client','contact','paid','note','rate','shipping'])values[k]=fields[k].value;values.items=itemValues();data=createData(values,id,now);if(pending&&JSON.stringify(data)!==JSON.stringify(pending.data))throw Error('pending')}
   catch{msg.textContent='Проверьте клиента, товары, количество, цены и оплату. Не меняйте данные неподтверждённой отправки.';return}
