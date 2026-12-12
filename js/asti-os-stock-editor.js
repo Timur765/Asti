@@ -37,7 +37,7 @@ function change(p,v,delta){
 function picture(p){
  const u=p.images?.[0]||p.colors?.[0]?.image;
  if(typeof u!=='string')return null;
- try{const a=new URL(u,location.origin);if(a.protocol==='https:'&&(a.origin===location.origin||a.hostname==='cdn.jsdelivr.net'||a.hostname==='vmxpylqftsjyzlavoqfj.supabase.co'))return a.href}catch{}
+ try{const a=new URL(u,location.origin);if(a.protocol==='https:'&&(a.origin===location.origin||a.hostname==='cdn.jsdelivr.net'||a.hostname==='asti-shop.ru'||a.hostname==='vmxpylqftsjyzlavoqfj.supabase.co'))return a.href}catch{}
  return null;
 }
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
@@ -166,7 +166,7 @@ function setupProductForm(){
 }
 let layout='cards';
 function filterProducts(items,q,filter,category,sort){
- const result=items.filter(p=>[p.name,p.category,...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(!category||p.category===category)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
+ const result=items.filter(p=>[p.name,p.category,CATEGORY_NAMES[p.category],...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(!category||p.category===category)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
  const byName=(a,b)=>a.name.localeCompare(b.name,'ru');
  return result.sort((a,b)=>sort==='low'?a.stock-b.stock||byName(a,b):sort==='price-low'||sort==='price-high'?(a.price==null?1:0)-(b.price==null?1:0)||(a.price==null||b.price==null?0:(sort==='price-low'?a.price-b.price:b.price-a.price))||byName(a,b):byName(a,b));
 }
@@ -205,6 +205,7 @@ function saleEditor(p,options){
  revenue.addEventListener('input',calc);cost.addEventListener('input',calc);
  const submit=action('Подтвердить продажу',async()=>{
   if(busy||!api||!canEdit)return;
+  if(pendingProduct){note.textContent='Сначала проверьте публикацию нового товара.';return}
   let payload;
   try{
    const candidate=saleBody(p,available[Number(select.value)],revenue.value,cost.value,pendingSale?.p_request||crypto.randomUUID());
@@ -274,6 +275,8 @@ async function load(request,refresh){
    all.push(...batch);if(batch.length<200){complete=true;break}
   }
   if(!complete)throw Error('limit');rows=all;loaded=true;updateCategories();
+  if(pendingSale){const check=await (await request('/rest/v1/asti_os_sales?id=eq.'+pendingSale.p_request+'&select=id')).json();if(ticket!==version)return;if(Array.isArray(check)&&check.length===1){pendingSale=null;await refresh(true);if(ticket!==version)return;}}
+  if(pendingProduct&&rows.some(r=>r.id===pendingProduct.id)){pendingProduct=null;$('#new-product-form').reset();$('#new-product-status').textContent='Товар опубликован в ASTI Shop.';}
   $('#stock-editor-status').textContent=canEdit?'Изменения сохраняются в каталоге ASTI Shop.':'Просмотр: для изменения остатков нужны права администратора магазина.';
  }catch(e){if(ticket===version){rows=[];loaded=false;canEdit=false;$('#stock-editor-status').textContent='Не удалось загрузить склад. Обновите страницу.'}}
  finally{if(ticket===version){busy=false;render()}}
@@ -281,7 +284,7 @@ async function load(request,refresh){
 async function mutate(p,v,delta){return save(p,()=>change(p,v,delta))}
 async function save(p,makePatch){
  if(busy||!canEdit||!api)return;
- if(pendingSale){$('#stock-editor-status').textContent='Сначала подтвердите или проверьте предыдущую продажу.';return;}
+ if(pendingSale||pendingProduct){$('#stock-editor-status').textContent='Сначала подтвердите или проверьте предыдущую операцию.';return;}
  const ticket=version,session=api;busy=true;render();
  let message='';
  try{
