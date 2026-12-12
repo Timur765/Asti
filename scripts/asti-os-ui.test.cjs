@@ -348,3 +348,15 @@ test('planned purchase margin is weighted by revenue and includes delivery',()=>
  assert.ok(api.purchaseBatch({...input,retail:'500'}).margin_pct<0);
  assert.throws(()=>api.purchaseBatch({...input,retail:'0'}));
 });
+
+test('receipt matching rejects missing variants and ambiguous legacy stock',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function purchaseVariants('),end=source.indexOf('async function loadSupplies(',start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({supplyMatches})');
+ const p={stock:3,colors:[{name:'Чёрный',stock_by_size:{M:2,L:1}}]};
+ const d={variants:[{color:'чёрный',size:'M',qty:2},{color:'Чёрный',size:'L',qty:1}]};
+ assert.equal(api.supplyMatches(p,d),true);
+ assert.equal(api.supplyMatches({...p,stock:4},d),false);
+ assert.equal(api.supplyMatches(p,{variants:[{color:'Белый',size:'M',qty:1}]}),false);
+ assert.equal(api.supplyMatches(p,{variants:[{color:'Чёрный',size:'XL',qty:1}]}),false);
+ assert.equal(api.supplyMatches({stock:3,colors:[{name:'Чёрный',sizes:['M','L']}]},d),false);
+});
