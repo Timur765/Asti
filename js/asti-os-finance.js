@@ -95,12 +95,22 @@ function purchaseCalculation(values){
  }
  return {qty,goods,delivery,grams,total:delivery===null?null:goods+delivery};
 }
+function parseRetailPrice(raw){
+ const m=String(raw).trim().replace(',','.').match(/^(\d{1,9})(?:\.(\d{1,2}))?$/);
+ if(!m)throw Error('retail');const n=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
+ if(!Number.isSafeInteger(n)||n<=0||n>100000000000)throw Error('retail');return n;
+}
 function purchaseDetails(v){
  const c=purchaseCalculation(v);
  const name=String(v.name||'').trim(),type=String(v.type||'').trim(),color=String(v.color||'').trim(),size=String(v.size||'').trim(),comment=String(v.comment||'').trim(),raw=String(v.link||'').trim();
  if(!name||name.length>160||!type||type.length>80||color.length>80||size.length>40||comment.length>500||raw.length>2000)throw Error('details');
  let link=null;if(raw){const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('link');link=u.href}
- return {name,type,color,size,comment,link,qty:c.qty,price_cny:Number(v.cny),rate:Number(v.rate),weight_g:c.grams===null?null:c.grams/c.qty,tariff_rub_kg:String(v.tariff??'').trim()?Number(v.tariff):null,goods_minor:c.goods,shipping_estimate_minor:c.delivery,total_estimate_minor:c.total};
+ const retail=String(v.retail??'').trim();
+ const retailMinor=retail?parseRetailPrice(retail):null;
+ const revenue=retailMinor===null?null:retailMinor*c.qty;
+ if(revenue!==null&&(!Number.isSafeInteger(revenue)||revenue>100000000000))throw Error('retail');
+ const profit=revenue===null||c.total===null?null:revenue-c.total;
+ return {retail_minor:retailMinor,revenue_estimate_minor:revenue,profit_estimate_minor:profit,margin_pct:profit===null?null:profit/revenue*100,name,type,color,size,comment,link,qty:c.qty,price_cny:Number(v.cny),rate:Number(v.rate),weight_g:c.grams===null?null:c.grams/c.qty,tariff_rub_kg:String(v.tariff??'').trim()?Number(v.tariff):null,goods_minor:c.goods,shipping_estimate_minor:c.delivery,total_estimate_minor:c.total};
 }
 function purchaseBatch(v,extra=[]){
  if(!Array.isArray(extra)||extra.length>39)throw Error('variants');
@@ -109,8 +119,11 @@ function purchaseBatch(v,extra=[]){
  const goods=total('goods_minor'),delivery=total('shipping_estimate_minor'),qty=total('qty');
  const grams=variants.some(x=>x.weight_g===null)?null:variants.reduce((a,x)=>a+x.weight_g*x.qty,0);
  if(!Number.isSafeInteger(goods)||goods>100000000000||qty>100000||delivery!==null&&(!Number.isSafeInteger(delivery)||goods+delivery>100000000000))throw Error('total');
+ const revenue=total('revenue_estimate_minor');
+ if(revenue!==null&&(!Number.isSafeInteger(revenue)||revenue>100000000000))throw Error('retail');
+ const profit=revenue===null||delivery===null?null:revenue-goods-delivery;
  const base=variants[0],uniform=key=>variants.every(x=>x[key]===base[key])?base[key]:null;
- return {...base,qty,color:uniform('color'),size:uniform('size'),price_cny:uniform('price_cny'),weight_g:uniform('weight_g'),total_weight_g:grams,goods_minor:goods,shipping_estimate_minor:delivery,total_estimate_minor:delivery===null?null:goods+delivery,variants:variants.map(x=>({color:x.color,size:x.size,qty:x.qty,price_cny:x.price_cny,weight_g:x.weight_g,goods_minor:x.goods_minor,shipping_estimate_minor:x.shipping_estimate_minor}))};
+ return {...base,qty,retail_minor:uniform('retail_minor'),revenue_estimate_minor:revenue,profit_estimate_minor:profit,margin_pct:profit===null?null:profit/revenue*100,color:uniform('color'),size:uniform('size'),price_cny:uniform('price_cny'),weight_g:uniform('weight_g'),total_weight_g:grams,goods_minor:goods,shipping_estimate_minor:delivery,total_estimate_minor:delivery===null?null:goods+delivery,variants:variants.map(x=>({color:x.color,size:x.size,qty:x.qty,price_cny:x.price_cny,retail_minor:x.retail_minor,revenue_estimate_minor:x.revenue_estimate_minor,profit_estimate_minor:x.profit_estimate_minor,margin_pct:x.margin_pct,weight_g:x.weight_g,goods_minor:x.goods_minor,shipping_estimate_minor:x.shipping_estimate_minor}))};
 }
 let extraPurchaseRows=[];
 function purchaseExtras(){return extraPurchaseRows.map(row=>Object.fromEntries(Object.entries(row.fields).map(([k,input])=>[k,input.value])))}
@@ -120,9 +133,9 @@ function addPurchaseVariant(){
  const node=document.createElement('section'),head=document.createElement('div'),title=document.createElement('strong'),remove=document.createElement('button'),grid=document.createElement('div');
  node.className='purchase-variant';head.className='purchase-variant-head';title.textContent='Дополнительный вариант';remove.type='button';remove.textContent='Убрать';head.append(title,remove);grid.className='form-grid';node.append(head,grid);
  const fields={};
- for(const [key,label,initial] of [['color','Цвет',previous.color||''],['size','Размер',''],['qty','Количество','1'],['cny','Цена за шт., ¥',previous.cny||''],['weight','Вес за шт., кг',previous.weight||'']]){
-  const l=document.createElement('label'),i=document.createElement('input');l.textContent=label;i.type=['qty','cny','weight'].includes(key)?'number':'text';i.value=initial;
-  if(i.type==='number'){i.min=key==='qty'?'1':key==='cny'?'0.01':'0.001';i.step=key==='qty'?'1':key==='cny'?'0.01':'0.001'}else i.maxLength=key==='color'?80:40;
+ for(const [key,label,initial] of [['color','Цвет',previous.color||''],['size','Размер',''],['qty','Количество','1'],['cny','Закупка за шт., ¥',previous.cny||''],['retail','Продажа за шт., ₽',previous.retail||''],['weight','Вес за шт., кг',previous.weight||'']]){
+  const l=document.createElement('label'),i=document.createElement('input');l.textContent=label;i.type=['qty','cny','retail','weight'].includes(key)?'number':'text';i.value=initial;
+  if(i.type==='number'){i.min=key==='qty'?'1':key==='cny'||key==='retail'?'0.01':'0.001';i.step=key==='qty'?'1':key==='cny'||key==='retail'?'0.01':'0.001'}else i.maxLength=key==='color'?80:40;
   l.append(i);grid.append(l);fields[key]=i;i.addEventListener('input',updatePurchaseCalc);
   const values=key==='color'?['Чёрный','Белый','Серый','Коричневый','Синий','Зелёный','Бежевый']:key==='size'?['XS','S','M','L','XL','XXL','ONE SIZE']:key==='qty'?['−','+']:[];
   if(values.length){const chips=document.createElement('div');chips.className='purchase-chips';const buttons=[];const sync=()=>{for(const [v,b] of buttons)b.setAttribute('aria-pressed',String(i.value===v))};
@@ -130,7 +143,7 @@ function addPurchaseVariant(){
  }
  const row={node,fields};remove.onclick=()=>{extraPurchaseRows=extraPurchaseRows.filter(x=>x!==row);node.remove();updatePurchaseCalc()};extraPurchaseRows.push(row);root.append(node);updatePurchaseCalc();
 }
-const purchaseKeys=['name','type','color','size','link','comment','qty','cny','rate','weight','tariff'];
+const purchaseKeys=['name','type','color','size','link','comment','qty','cny','retail','rate','weight','tariff'];
 function purchaseValues(){return Object.fromEntries(purchaseKeys.map(k=>[k,$('#buy-'+k)?.value||'']))}
 function resetPurchase(){extraPurchaseRows=[];$('#buy-extra-variants')?.replaceChildren?.();for(const k of purchaseKeys.filter(k=>!['rate','tariff'].includes(k))){const node=$('#buy-'+k);if(node)node.value=k==='qty'?'1':''}for(const key of ['type','color','size']){const n=$('#buy-'+key);if(n)n.dispatchEvent?.(new Event('input'))}}
 function setupPurchaseChips(){
@@ -149,7 +162,7 @@ function updatePurchaseCalc(){
  if($('#buy-tariff'))$('#buy-tariff').value=source?.tariff?.value||'';
  try{
   const v=purchaseValues();const d=purchaseBatch({...v,name:v.name||'Товар',type:v.type||'Тип'},purchaseExtras());const c={qty:d.qty,goods:d.goods_minor,delivery:d.shipping_estimate_minor,grams:d.total_weight_g,total:d.total_estimate_minor};
-  result.textContent='Всего вещей: '+c.qty+' шт.\nТовар: '+rub(BigInt(c.goods))+'\nОбщий вес: '+(c.grams===null?'Не указан':(c.grams/1000).toLocaleString('ru-RU')+' кг')+'\nДоставка (оценка): '+(c.delivery===null?'Не рассчитана':rub(BigInt(c.delivery)))+'\nСебестоимость за шт.: '+(c.total===null?'Не рассчитана':rub(BigInt(Math.round(c.total/c.qty))))+'\nВсего с доставкой: '+(c.total===null?'Не рассчитано':rub(BigInt(c.total)));
+  result.textContent='Всего вещей: '+c.qty+' шт.\nТовар: '+rub(BigInt(c.goods))+'\nОбщий вес: '+(c.grams===null?'Не указан':(c.grams/1000).toLocaleString('ru-RU')+' кг')+'\nДоставка (оценка): '+(c.delivery===null?'Не рассчитана':rub(BigInt(c.delivery)))+'\nСебестоимость за шт.: '+(c.total===null?'Не рассчитана':rub(BigInt(Math.round(c.total/c.qty))))+'\nВсего с доставкой: '+(c.total===null?'Не рассчитано':rub(BigInt(c.total)))+'\nОжидаемая выручка: '+(d.revenue_estimate_minor===null?'Не указана':rub(BigInt(d.revenue_estimate_minor)))+'\nОжидаемая валовая прибыль: '+(d.profit_estimate_minor===null?'Не рассчитана':rub(BigInt(d.profit_estimate_minor)))+'\nМаржинальность: '+(d.margin_pct===null?'Не рассчитана':d.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%');
   button.disabled=busy||!token||!$('#buy-name')?.value?.trim()||!$('#buy-type')?.value?.trim();
   return c;
  }catch{result.textContent='Укажите количество, цену в юанях и сохраните курс в настройках предзаказов.';button.disabled=true;return null}
@@ -183,7 +196,7 @@ function filterLedger(rows,tab,query,period,today){
 function renderLedgerRows(){
  const root=$('#ledger-rows');root.replaceChildren();
  const filtered=filterLedger(ledger,ledgerTab,$('#ledger-search')?.value||'',$('#ledger-period')?.value||'all',ledgerDate());
- for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}if(Array.isArray(d.variants)){for(const v of d.variants){const p=document.createElement('p');p.textContent=[v.color||'Цвет не указан',v.size||'Размер не указан',v.qty+' шт.',v.price_cny+' ¥/шт.',v.weight_g==null?'Вес не указан':(v.weight_g/1000)+' кг/шт.'].join(' · ');details.append(p)}}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}(tr.lastElementChild||tr.lastChild).append(details)}root.append(tr)}
+ for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Планируемая выручка',Number.isSafeInteger(d.revenue_estimate_minor)?rub(BigInt(d.revenue_estimate_minor)):null],['Ожидаемая валовая прибыль',Number.isSafeInteger(d.profit_estimate_minor)?rub(BigInt(d.profit_estimate_minor)):null],['Маржинальность',typeof d.margin_pct==='number'?d.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}if(Array.isArray(d.variants)){for(const v of d.variants){const p=document.createElement('p');p.textContent=[v.color||'Цвет не указан',v.size||'Размер не указан',v.qty+' шт.',v.price_cny+' ¥/шт.',Number.isSafeInteger(v.retail_minor)?rub(BigInt(v.retail_minor))+'/шт.':'Цена продажи не указана',typeof v.margin_pct==='number'?'Маржа '+v.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'',v.weight_g==null?'Вес не указан':(v.weight_g/1000)+' кг/шт.'].join(' · ');details.append(p)}}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}(tr.lastElementChild||tr.lastChild).append(details)}root.append(tr)}
  const status=$('#ledger-filter-status');if(status)status.textContent=filtered.length?'Операций: '+filtered.length:'Нет операций по выбранному фильтру.';
 }
 window.ASTILedgerView={filterLedger,purchaseCalculation,purchaseDetails,purchaseBatch,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
@@ -213,7 +226,7 @@ $('#ledger-form').addEventListener('submit',async e=>{
  const note=fields.note.value.trim(),day=fields.day.value;
  if(!Object.hasOwn(kinds,kind)||((kind==='contribution'||kind==='repayment')&&!Object.hasOwn(partners,partner))||!note||note.length>300||!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('fields');
  entry={day,kind,partner,amount_minor:parseAmount(fields.amount.value)*(fields.correction.checked?-1:1),note};
- if(kind==='purchase'&&!fields.correction.checked){const v=purchaseValues();if(extraPurchaseRows.length||['name','type','color','size','link','comment','cny','weight'].some(k=>String(v[k]).trim()))entry.purchase_details=purchaseBatch(v,purchaseExtras())}
+ if(kind==='purchase'&&!fields.correction.checked){const v=purchaseValues();if(extraPurchaseRows.length||['name','type','color','size','link','comment','cny','retail','weight'].some(k=>String(v[k]).trim()))entry.purchase_details=purchaseBatch(v,purchaseExtras())}
  }catch(e){$('#ledger-status').textContent='Проверьте дату, тип, партнёра, назначение и сумму.';return}
  const fingerprint=JSON.stringify(entry);
  if(pending&&pending.fingerprint!==fingerprint){$('#ledger-status').textContent='Предыдущая отправка не подтверждена. Сначала повторите её с прежними данными или обновите страницу и проверьте журнал.';return}
