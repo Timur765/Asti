@@ -394,3 +394,16 @@ test('ASTI OS restores tab session on reload, renews expired tokens, and clears 
  assert.equal(third('#workspace').hidden,false);assert.equal(third('#login').hidden,true);assert.equal(refreshCalls,1);assert.equal(JSON.parse(data.get(key)).refresh_token,'refresh-2');
  third('#logout').handlers.click();await settle();assert.equal(third('#workspace').hidden,true);assert.equal(data.has(key),false);assert.equal(logoutCalls,1);
 });
+
+test('Silver dashboard uses recorded sales and purchases without invented activity',()=>{
+ const source=read('js/asti-os-silver.js'),start=source.indexOf('function aggregate('),end=source.indexOf('function dateNow(',start);
+ const aggregate=vm.runInNewContext(source.slice(start,end)+'\n aggregate');
+ const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
+ assert.equal(rows.length,7);assert.equal(rows[6].sale,3000);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,2);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
+});
+test('Silver layout preserves all original functional element identifiers',()=>{
+ const ids=s=>[...s.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
+ const original=ids(read('asti-os-finance.html')),silver=ids(read('asti-os-silver.html'));
+ assert.equal(silver.length,new Set(silver).size);for(const id of original)assert.ok(silver.includes(id),id);
+ assert.ok(read('asti-os-silver.html').includes('js/asti-os-silver.js'));
+});
