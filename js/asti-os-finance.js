@@ -259,19 +259,46 @@ async function prepareReceipt(r,box){
  try{
   const products=[];for(let offset=0;offset<100000;offset+=200){const q=new URLSearchParams({select:'id,name,colors,stock,updated_at',is_published:'eq.true',is_external:'eq.false',status:'in.(in_stock,out_of_stock)',order:'name.asc,id.asc',limit:200,offset});const batch=await(await request('/rest/v1/products?'+q)).json();if(ticket!==seq)return;if(!Array.isArray(batch))throw Error('format');products.push(...batch);if(batch.length<200)break}
   const matching=products.filter(p=>supplyMatches(p,r.purchase_details));
-  if(!matching.length){msg.textContent='Нет существующей карточки с точными цветами, размерами и распределённым остатком. Не прибавляйте товар вручную повторно. Для новых карточек приёмка пока не подключена.';return}
-  msg.textContent='Выберите именно ту карточку, которую пополняете. Не принимайте товар, уже добавленный вручную.';
-  const label=supplyEl('label','Карточка товара в ASTI Shop'),select=supplyEl('select'),placeholder=supplyEl('option','Выберите товар');placeholder.value='';select.append(placeholder);for(const p of matching){const o=supplyEl('option',p.name+' · '+p.stock+' шт.');o.value=p.id;select.append(o)}label.append(select);
+  msg.textContent=matching.length?'Выберите существующую карточку или создайте новую. Не принимайте товар, уже добавленный вручную.':'Нет существующей карточки с точными вариантами. Для действительно новой вещи можно создать карточку ниже. Не создавайте дубликат существующего товара.';
+  const label=supplyEl('label','Карточка товара в ASTI Shop'),select=supplyEl('select'),placeholder=supplyEl('option','Выберите товар');placeholder.value='';select.append(placeholder);const newOption=supplyEl('option','+ Создать новую карточку');newOption.value='new';select.append(newOption);for(const p of matching){const o=supplyEl('option',p.name+' · '+p.stock+' шт.');o.value=p.id;select.append(o)}label.append(select);
   const shippingLabel=supplyEl('label','Фактическая доставка этой закупки, ₽'),shipping=supplyEl('input');shipping.type='number';shipping.min='0';shipping.step='0.01';shipping.placeholder='Введите сумму (0 — без доставки)';shippingLabel.append(shipping);
-  form.append(label,shippingLabel,supplyEl('p','Сумма доставки здесь нужна для себестоимости. Оплату доставки запишите в финансах отдельно, если ещё не записали.','hint'));
-  const b=supplyAction('Подтвердить приёмку',()=>{const p=matching.find(x=>x.id===select.value);let n;try{if(!p||!shipping.value.trim())throw Error('fields');n=shipping.value.trim()==='0'||/^0[.,]0{1,2}$/.test(shipping.value.trim())?0:parseAmount(shipping.value)}catch{msg.textContent='Выберите карточку и укажите фактическую доставку.';return}if(!window.confirm('Принять всю закупку в «'+p.name+'»? Остаток магазина увеличится.'))return;supplyStep(r,'received',{p_product:p.id,p_version:p.updated_at,p_shipping:n},box)});form.append(b);
+  const newFields=supplyEl('div',undefined,'receipt-new');newFields.hidden=true;
+  const makeField=(label,value,type='text')=>{const l=supplyEl('label',label),i=supplyEl('input');i.type=type;i.value=value??'';l.append(i);newFields.append(l);return i};
+  const d=r.purchase_details;
+  const name=makeField('Название товара',d.name||'');name.maxLength=200;
+  const cats={jackets:'Куртки и пуховики',tshirts:'Футболки',polo:'Поло',zip:'Зип-худи',hoodies:'Худи',sweaters:'Свитеры',jeans:'Джинсы',pants:'Брюки',shorts:'Шорты',shirts:'Рубашки',suits:'Костюмы',shoes:'Обувь',hats:'Головные уборы',bags:'Сумки и аксессуары'};
+  const categoryLabel=supplyEl('label','Категория магазина'),category=supplyEl('select'),none=supplyEl('option','Выберите категорию');none.value='';category.append(none);for(const [key,value] of Object.entries(cats)){const o=supplyEl('option',value);o.value=key;category.append(o)}categoryLabel.append(category);newFields.append(categoryLabel);
+  const typeMap={'Футболка':'tshirts','Поло':'polo','Рубашка':'shirts','Свитер':'sweaters','Зип-худи':'zip','Худи':'hoodies','Брюки':'pants','Джинсы':'jeans','Шорты':'shorts','Куртка':'jackets','Бомбер':'jackets','Пуховик':'jackets','Обувь':'shoes','Сумка':'bags','Ремень':'bags','Аксессуары':'bags'};
+  category.value=typeMap[d.type]||'';
+  const retail=makeField('Цена продажи в магазине, ₽',Number.isSafeInteger(d.retail_minor)&&d.retail_minor%100===0?d.retail_minor/100:'','number');retail.min='1';retail.step='1';
+  const photosLabel=supplyEl('label','Ссылки на фотографии (по одной на строку)'),photos=supplyEl('textarea');photos.rows=4;photos.placeholder='https://asti-shop.ru/...';photosLabel.append(photos);newFields.append(photosLabel);
+  const description=makeField('Описание (необязательно)','');description.maxLength=3000;
+  const confirmLabel=supplyEl('label','Подтверждаю публикацию новой карточки с этими фотографиями и ценой'),confirm=supplyEl('input');confirm.type='checkbox';confirmLabel.prepend(confirm);newFields.append(confirmLabel);
+  newFields.append(supplyEl('p','Магазин использует одну розничную цену на карточку. Если варианты имеют разные плановые цены, выберите единую цену вручную. Фото нужны настоящие, предварительно загруженные в ASTI Shop.','hint'));
+  select.addEventListener('change',()=>{newFields.hidden=select.value!=='new'});
+  form.append(label,newFields,shippingLabel,supplyEl('p','Сумма доставки здесь нужна для себестоимости. Оплату доставки запишите в финансах отдельно, если ещё не записали.','hint'));
+  const b=supplyAction('Подтвердить приёмку',()=>{
+   const p=matching.find(x=>x.id===select.value);let n;
+   try{if((!p&&select.value!=='new')||!shipping.value.trim())throw Error('fields');n=shipping.value.trim()==='0'||/^0[.,]0{1,2}$/.test(shipping.value.trim())?0:parseAmount(shipping.value)}
+   catch{msg.textContent='Выберите карточку и укажите фактическую доставку.';return}
+   if(select.value==='new'){
+    const images=photos.value.trim().split(/\s+/).filter(Boolean);let price=Number(retail.value);
+    try{if(!confirm.checked||!name.value.trim()||!category.value||!Number.isSafeInteger(price)||price<1||price>2147483647||!images.length||images.length>15)throw Error('fields');
+     for(const url of images){const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||!['asti-shop.ru','cdn.jsdelivr.net','vmxpylqftsjyzlavoqfj.supabase.co'].includes(u.hostname))throw Error('image')}
+    }catch{msg.textContent='Заполните название, категорию, цену, допустимые HTTPS-ссылки на фотографии и подтвердите публикацию.';return}
+    if(!window.confirm('Создать карточку «'+name.value.trim()+'» и опубликовать всю принятую закупку?'))return;
+    supplyStep(r,'received',{p_shipping:n,p_name:name.value.trim(),p_category:category.value,p_price:price,p_images:images,p_description:description.value.trim()},box,'new');return;
+   }
+   if(!window.confirm('Принять всю закупку в «'+p.name+'»? Остаток магазина увеличится.'))return;supplyStep(r,'received',{p_product:p.id,p_version:p.updated_at,p_shipping:n},box);
+  });form.append(b);
  }catch{if(ticket===seq)msg.textContent='Не удалось загрузить карточки.'}
 }
-async function supplyStep(r,stage,extra,box){
+async function supplyStep(r,stage,extra,box,mode='existing'){
  if(!token||!supplyAdmin||supplyBusy)return;
  const ticket=seq,status=$('#supply-status');supplyBusy=true;
  try{
-  const result=await(await request('/rest/v1/rpc/asti_os_supply_step','POST',{p_purchase:r.id,p_stage:stage,...extra})).json();
+  const endpoint=stage==='received'?(mode==='new'?'asti_os_receive_new':'asti_os_receive_costed'):'asti_os_supply_step';
+  const result=await(await request('/rest/v1/rpc/'+endpoint,'POST',{p_purchase:r.id,...(stage==='received'?{}:{p_stage:stage}),...extra})).json();
   if(ticket!==seq)return;if(result?.stage!==stage)throw Error('response');
   await loadSupplies(ticket);if(ticket!==seq)return;
   if(stage==='received'){await loadStock(ticket);if(ticket!==seq)return;if(window.ASTIStockEditor){const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}})}}
