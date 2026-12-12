@@ -46,8 +46,9 @@ test('finance groups currencies and clears data on sign out',async()=>{
  if(url.includes('/auth/'))return response({access_token:'dummy-token'});
  assert.equal(options.headers.Authorization,'Bearer dummy-token');
  if(url.includes('/rpc/'))return response(true);
+ if(url.includes('/rest/v1/products?'))return response([{name:'Брюки',price:2500,stock:2},{name:'Куртка',price:5000,stock:4}]);
  assert.ok(url.includes('fin_docs?'));return response([{status:'closed',currency:'RUB',total:1000},{status:'cancelled',currency:'RUB',total:2000},{status:'closed',currency:'CNY',total:100}]);
- });await login($);assert.equal($('#workspace').hidden,false);assert.equal($('#rows').children.length,3);assert.equal($('#metrics').children[1].children[1].textContent,2);$('#logout').handlers.click();assert.equal($('#workspace').hidden,true);assert.equal($('#rows').children.length,0);
+ });await login($);assert.equal($('#workspace').hidden,false);assert.equal($('#rows').children.length,3);assert.equal($('#metrics').children[1].children[1].textContent,2);assert.equal($('#stock-metrics').children[1].children[1].textContent,6);assert.equal($('#stock-rows').children.length,2);$('#stock-search').value='курт';$('#stock-search').handlers.input();assert.equal($('#stock-rows').children.length,1);$('#logout').handlers.click();assert.equal($('#workspace').hidden,true);assert.equal($('#rows').children.length,0);assert.equal($('#stock-rows').children.length,0);assert.equal($('#stock-metrics').children.length,0);
 });
 test('local dashboard syntax and finance calculation',()=>{
  const source=read('asti-os-preview.html').split('<script>')[1].split('</script>')[0];
