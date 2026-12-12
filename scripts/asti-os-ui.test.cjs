@@ -224,3 +224,20 @@ test('preorder purchase in yuan, actual rate, delivery and margin are separate f
  assert.throws(()=>safeLink('javascript:alert(1)'));assert.throws(()=>safeLink('https://user:pass@example.com/'));
  assert.throws(()=>createData({...values,rate:'0'},'id','2026-12-13T10:00:00Z'));
 });
+
+test('preorder partial payments, debt, payment history and unknown legacy amounts',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-preorders.js'),{document,window});
+ const {createData,addPayment,paymentState,balance,summarize}=window.ASTIPreorders;
+ const d=createData({client:'Тест',items:'Брюки | Чёрный | M | 2 | 2500',paid:'1000'},'payment-test','2026-12-13T10:00:00Z');
+ assert.equal(paymentState(d),'partial');assert.equal(balance(d),400000);
+ const p=addPayment(d,'1500.50','2026-12-13T11:00:00Z');
+ assert.equal(p.asti_os.paid_minor,250050);assert.equal(balance(p),249950);
+ assert.equal(p.asti_os.payments[0].amount_minor,150050);assert.equal(d.asti_os.paid_minor,100000);
+ const complete=addPayment(p,'2499.50','2026-12-13T12:00:00Z');assert.equal(paymentState(complete),'paid');assert.equal(balance(complete),0);assert.equal(complete.asti_os.payments.length,2);
+ assert.throws(()=>addPayment(p,'2500','now'));assert.throws(()=>addPayment(p,'0','now'));assert.throws(()=>addPayment({...p,status:'cancelled'},'1','now'));
+ const unknown={...d,asti_os:{...d.asti_os,paid_minor:null}};
+ assert.equal(paymentState(unknown),'unknown');assert.throws(()=>addPayment(unknown,'100','now'));
+ const stats=summarize([{data:p},{data:unknown},{data:{...complete,status:'closed'}}]);assert.equal(stats.paid,250050);assert.equal(stats.debt,249950);assert.equal(stats.owing,1);assert.equal(stats.paidUnknown,1);
+});
