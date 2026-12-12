@@ -219,7 +219,7 @@ function saleBody(p,v,revenue,cost,id){
  if(!v||v.n<1||p.status!=='in_stock')throw Error('variant');
  return {p_request:id,p_product:p.id,p_version:p.updated_at,p_color:v.index,p_size:v.size,p_revenue:saleMinor(revenue),p_cost:saleMinor(cost)};
 }
-function saleEditor(p,options){
+function saleEditor(p,options,onSaved=null){
  const d=el('details',undefined,'inventory-details sale-details'),sum=el('summary','Продать 1 шт.'),body=el('div'),select=el('select'),label=el('label','Цвет и размер');
  const available=options.filter(v=>v.n>0);
  for(const [i,v] of available.entries()){const o=el('option',v.label+' · '+v.n+' шт.');o.value=String(i);select.append(o)}
@@ -252,10 +252,40 @@ function saleEditor(p,options){
   await load(session.request,session.refresh);
   if(version!==ticket+1)return;
   await session.refresh(true);
-  if(version===ticket+1)$('#stock-editor-status').textContent='Продажа сохранена: остаток, выручка и себестоимость обновлены.';
+  if(version===ticket+1){$('#stock-editor-status').textContent='Продажа сохранена: остаток, выручка и себестоимость обновлены.';if(onSaved)onSaved();}
  },true);
  body.append(info,profit,submit,note);d.append(sum,body);return d;
 }
+let quickSaleId=null;
+function sellableProducts(items,query){
+ const q=String(query||'').trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean);
+ return items.filter(p=>p.status==='in_stock'&&p.stock>0&&variants(p)?.some(v=>v.n>0)&&q.every(t=>[p.name,CATEGORY_NAMES[p.category],...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(t)));
+}
+function renderQuickSale(){
+ const root=$('#quick-sale-products'),form=$('#quick-sale-fields'),msg=$('#quick-sale-message'),search=$('#quick-sale-search');
+ if(!root||!form||!msg||!search)return;
+ root.replaceChildren();form.replaceChildren();
+ if(!loaded||!canEdit){msg.textContent=loaded?'Для продажи нужны права администратора.':'Склад загружается или недоступен.';return}
+ msg.textContent='';
+ const available=sellableProducts(rows,search.value);
+ if(!available.length){msg.textContent='Нет подходящих товаров с уточнённым остатком.';return}
+ const p=available.find(x=>x.id===quickSaleId)||null;
+ for(const product of available){
+  const button=el('button',undefined,'sale-product-choice');button.type='button';button.disabled=busy;button.setAttribute('aria-pressed',String(product.id===p?.id));
+  const img=picture(product);if(img){const i=el('img');i.src=img;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';button.append(i)}
+  const info=el('span');info.append(el('strong',product.name),el('small',money(product.price,'₽')+' · '+product.stock+' шт.'));button.append(info);
+  button.onclick=()=>{quickSaleId=product.id;renderQuickSale()};root.append(button);
+ }
+ if(!p){form.append(el('p','Выбери товар из списка.','hint'));return}
+ form.append(el('h3',p.name));
+ const editor=saleEditor(p,variants(p),()=>{quickSaleId=null;search.value='';renderQuickSale();msg.textContent='Продажа записана. Остаток и финансы обновлены.'});
+ editor.open=true;form.append(editor);
+}
+function openQuickSale(){
+ const panel=$('#quick-sale-panel');if(!panel)return;
+ panel.hidden=false;renderQuickSale();panel.scrollIntoView({block:'start'});$('#quick-sale-search').focus({preventScroll:true});
+}
+$('#quick-sale-search')?.addEventListener('input',()=>{quickSaleId=null;renderQuickSale()});
 function render(){
  const out=$('#stock-editor-list');out.replaceChildren();$('#new-product-panel').hidden=!canEdit;$('#new-product-form').elements.submit.disabled=busy||!canEdit;
  const q=$('#stock-editor-search').value.trim().toLocaleLowerCase('ru'),filter=$('#stock-editor-filter').value;
@@ -328,7 +358,7 @@ async function load(request,refresh){
   if(pendingProduct&&rows.some(r=>r.id===pendingProduct.id)){pendingProduct=null;$('#new-product-form').reset();$('#new-product-status').textContent='Товар опубликован в ASTI Shop.';}
   $('#stock-editor-status').textContent=canEdit?'Изменения сохраняются в каталоге ASTI Shop.':'Просмотр: для изменения остатков нужны права администратора магазина.';
  }catch(e){if(ticket===version){rows=[];loaded=false;canEdit=false;$('#stock-editor-status').textContent='Не удалось загрузить склад. Обновите страницу.'}}
- finally{if(ticket===version){busy=false;render()}}
+ finally{if(ticket===version){busy=false;render();renderQuickSale()}}
 }
 async function mutate(p,v,delta){return save(p,()=>change(p,v,delta))}
 async function save(p,makePatch){
@@ -350,7 +380,7 @@ async function save(p,makePatch){
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
-function clear(){selection.clear();pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
+function clear(){quickSaleId=null;if($('#quick-sale-panel'))$('#quick-sale-panel').hidden=true;if($('#quick-sale-search'))$('#quick-sale-search').value='';for(const id of ['#quick-sale-products','#quick-sale-fields'])$('#'+id.slice(1))?.replaceChildren?.();if($('#quick-sale-message'))$('#quick-sale-message').textContent='';selection.clear();pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
 $('#inventory-category').addEventListener('change',render);
@@ -358,5 +388,5 @@ $('#inventory-sort').addEventListener('change',render);
 $('#inventory-cards-mode').addEventListener('click',()=>setLayout('cards'));
 $('#inventory-list-mode').addEventListener('click',()=>setLayout('list'));
 if($('#new-product-form').elements)setupProductForm();
-window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts,saleMinor,saleBody,newProduct};
+window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts,saleMinor,saleBody,newProduct,openQuickSale,sellableProducts};
 })();
