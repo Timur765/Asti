@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s),cfg=window.ASTI_CONFIG;
-let token=null,seq=0,busy=false;
+let token=null,seq=0,busy=false,stock=[];
 const origin='https://vmxpylqftsjyzlavoqfj.supabase.co';
 function group(rows){
  const groups=new Map();
@@ -16,7 +16,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s}
-function clear(){token=null;seq++;$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(){token=null;seq++;stock=[];$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -34,6 +34,26 @@ async function request(path,method='GET',body,auth=token,extra={}){
  if(!res.ok){const e=Error('request');e.status=res.status;throw e}
  return res;
 }
+function renderStock(){
+ $('#stock-metrics').replaceChildren();$('#stock-rows').replaceChildren();
+ for(const [name,n] of [['Карточек в наличии',stock.length],['Единиц товара',stock.reduce((a,r)=>a+r.stock,0)],['Низкий остаток',stock.filter(r=>r.stock<=2).length]]){const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=n;el.append(label,value);$('#stock-metrics').append(el)}
+ const q=$('#stock-search').value.trim().toLocaleLowerCase('ru');
+ for(const r of stock.filter(r=>r.name.toLocaleLowerCase('ru').includes(q))){const tr=document.createElement('tr');for(const v of [r.name,r.price===null?'—':format(r.price,'RUB'),r.stock]){const td=document.createElement('td');td.textContent=v;tr.append(td)}$('#stock-rows').append(tr)}
+}
+async function loadStock(ticket){
+ const q=new URLSearchParams({select:'id,name,price,stock',is_published:'eq.true',status:'eq.in_stock',stock:'gt.0',order:'id.asc'});
+ const rows=[];
+ try{
+ for(let offset=0;offset<100000;offset+=200){
+ const batch=await (await request('/rest/v1/products?'+q+'&limit=200&offset='+offset)).json();
+ if(ticket!==seq)return;
+ if(!Array.isArray(batch)||!batch.every(r=>typeof r.name==='string'&&Number.isSafeInteger(r.stock)&&r.stock>0&&(r.price===null||(typeof r.price==='number'&&Number.isFinite(r.price)))))throw Error('format');
+ rows.push(...batch);if(batch.length<200){stock=rows.sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name,'ru'));renderStock();$('#stock-status').textContent='Актуальные опубликованные остатки';return}
+ }throw Error('limit');
+ }catch(e){if(ticket===seq){stock=[];$('#stock-metrics').replaceChildren();$('#stock-rows').replaceChildren();$('#stock-status').textContent='Склад недоступен. Обновите позже.';}}
+}
+$('#stock-search').addEventListener('input',()=>{if(token&&!$('#workspace').hidden&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderStock()});
+
 async function load(ticket){
  const allowed=await (await request('/rest/v1/rpc/is_fin_member','POST',{})).json();
  if(ticket!==seq)return;
@@ -47,6 +67,7 @@ async function load(ticket){
  all.push(...result);if(result.length<200){complete=true;break}
  }
  if(!complete)throw Error('limit');
+ await loadStock(ticket);if(ticket!==seq)return;
  render(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU'));
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag}
