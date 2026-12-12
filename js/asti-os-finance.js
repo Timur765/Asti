@@ -84,11 +84,14 @@ function purchaseCalculation(values){
  const goods=Math.round(qty*yuan*rate*100);
  if(!Number.isSafeInteger(goods)||goods<=0||goods>100000000000)throw Error('purchase');
  let delivery=null,grams=null;
- if(String(values.weight??'').trim()&&String(values.tariff??'').trim()){
-  const w=Number(values.weight),tariff=Number(values.tariff);
-  if(!Number.isFinite(w)||w<=0||!Number.isFinite(tariff)||tariff<0)throw Error('weight');
-  grams=Math.round(w*1000)*qty;delivery=Math.round(grams*tariff/10);
-  if(!Number.isSafeInteger(delivery)||delivery>100000000000||!Number.isSafeInteger(grams)||grams<=0)throw Error('weight');
+ if(String(values.weight??'').trim()){
+  const w=Number(values.weight);
+  if(!Number.isFinite(w)||w<=0||w>1000)throw Error('weight');
+  grams=Math.round(w*1000)*qty;if(!Number.isSafeInteger(grams)||grams<=0)throw Error('weight');
+  if(String(values.tariff??'').trim()){
+   const tariff=Number(values.tariff);if(!Number.isFinite(tariff)||tariff<0)throw Error('tariff');
+   delivery=Math.round(grams*tariff/10);if(!Number.isSafeInteger(delivery)||delivery>100000000000||goods+delivery>100000000000)throw Error('weight');
+  }
  }
  return {qty,goods,delivery,grams,total:delivery===null?null:goods+delivery};
 }
@@ -97,7 +100,7 @@ function purchaseDetails(v){
  const name=String(v.name||'').trim(),type=String(v.type||'').trim(),color=String(v.color||'').trim(),size=String(v.size||'').trim(),comment=String(v.comment||'').trim(),raw=String(v.link||'').trim();
  if(!name||name.length>160||!type||type.length>80||color.length>80||size.length>40||comment.length>500||raw.length>2000)throw Error('details');
  let link=null;if(raw){const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('link');link=u.href}
- return {name,type,color,size,comment,link,qty:c.qty,price_cny:Number(v.cny),rate:Number(v.rate),weight_g:String(v.weight??'').trim()?Math.round(Number(v.weight)*1000):null,tariff_rub_kg:String(v.tariff??'').trim()?Number(v.tariff):null,goods_minor:c.goods,shipping_estimate_minor:c.delivery,total_estimate_minor:c.total};
+ return {name,type,color,size,comment,link,qty:c.qty,price_cny:Number(v.cny),rate:Number(v.rate),weight_g:c.grams===null?null:c.grams/c.qty,tariff_rub_kg:String(v.tariff??'').trim()?Number(v.tariff):null,goods_minor:c.goods,shipping_estimate_minor:c.delivery,total_estimate_minor:c.total};
 }
 const purchaseKeys=['name','type','color','size','link','comment','qty','cny','rate','weight','tariff'];
 function purchaseValues(){return Object.fromEntries(purchaseKeys.map(k=>[k,$('#buy-'+k)?.value||'']))}
@@ -106,7 +109,7 @@ function setupPurchaseChips(){
  const options={type:['Футболка','Поло','Лонгслив','Рубашка','Свитер','Зип-худи','Худи','Брюки','Джинсы','Шорты','Куртка','Бомбер','Пуховик','Обувь','Сумка','Ремень','Аксессуары','Другое'],color:['Чёрный','Белый','Серый','Коричневый','Синий','Зелёный','Бежевый'],size:['XS','S','M','L','XL','XXL','ONE SIZE']};
  for(const [key,values] of Object.entries(options)){
   const root=$('#buy-'+key+'-chips'),input=$('#buy-'+key);if(!root?.append||!input)continue;
-  const buttons=[];const sync=()=>{for(const [v,b] of buttons)b.setAttribute('aria-pressed',String(input.value===v))};
+  const buttons=[];const sync=()=>{for(const [v,b] of buttons)b.setAttribute?.('aria-pressed',String(input.value===v))};
   for(const v of values){const b=document.createElement('button');b.type='button';b.textContent=v;b.addEventListener('click',()=>{input.value=v;sync();updatePurchaseCalc()});root.append(b);buttons.push([v,b])}input.addEventListener('input',sync);sync();
  }
 }
@@ -152,7 +155,7 @@ function filterLedger(rows,tab,query,period,today){
 function renderLedgerRows(){
  const root=$('#ledger-rows');root.replaceChildren();
  const filtered=filterLedger(ledger,ledgerTab,$('#ledger-search')?.value||'',$('#ledger-period')?.value||'all',ledgerDate());
- for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}tr.lastElementChild.append(details)}root.append(tr)}
+ for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}(tr.lastElementChild||tr.lastChild).append(details)}root.append(tr)}
  const status=$('#ledger-filter-status');if(status)status.textContent=filtered.length?'Операций: '+filtered.length:'Нет операций по выбранному фильтру.';
 }
 window.ASTILedgerView={filterLedger,purchaseCalculation,purchaseDetails,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
