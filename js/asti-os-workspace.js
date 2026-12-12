@@ -3,7 +3,8 @@
 const $=s=>document.querySelector(s);
 const names=['overview','stock','finance'];
 const kindNames={sale:'sale',expense:'expense',purchase:'purchase',contribution:'contribution'};
-let current='overview';
+let current='overview',lowItems=[];
+window.addEventListener('asti-stock',e=>{lowItems=Array.isArray(e.detail)?e.detail:[];sync()});
 function show(name){
  if(!names.includes(name)||$('#workspace').hidden)return;
  current=name;
@@ -24,12 +25,9 @@ function sync(){
  $('#overview-fin-note').textContent=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
  $('#overview-stock-note').textContent=stockOK?'Текущие опубликованные остатки':'Не удалось получить остатки';
  const out=$('#overview-low');out.replaceChildren();
- // Use unfiltered restock data; target is always at least two, so stock=2
- // may be absent when target is 2. Maintain source table independent of search.
  if(stockOK){
- const items=Array.from($('#restock-rows').children).filter(tr=>Number(tr.children[1]?.textContent)<=2);
- for(const row of items.slice(0,5)){const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');a.textContent=row.children[0].textContent;b.textContent=row.children[1].textContent+' шт.';li.append(a,b);out.append(li)}
- if(!items.length){const li=document.createElement('li');li.textContent='Откройте склад, чтобы проверить позиции.';out.append(li)}
+ for(const row of lowItems){const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');a.textContent=row.name;b.textContent=row.stock+' шт.';li.append(a,b);out.append(li)}
+ if(!lowItems.length){const li=document.createElement('li');li.textContent='Нет позиций с остатком 1–2 шт.';out.append(li)}
  }
  for(const k of Object.keys(kindNames))$('#quick-'+k).disabled=!ledgerOK;
  $('#stock-purchase').disabled=!ledgerOK;
