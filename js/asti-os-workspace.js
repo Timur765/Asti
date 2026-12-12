@@ -2,7 +2,11 @@
 (function(){
 const $=s=>document.querySelector(s);
 const names=['overview','stock','preorders','finance'];
-const kindNames={sale:'sale',expense:'expense',purchase:'purchase',contribution:'contribution'};
+const kindNames={sale:'sale',expense:'expense',purchase:'purchase',contribution:'contribution',shipping:'shipping'};
+const tabs=['all','sale','purchase','expense','partners','analytics'];
+const tabNames={all:'Общий финансовый журнал',sale:'Операции продаж',purchase:'Закупки и доставка',expense:'Расходы',partners:'Вложения и возвраты'};
+const tabHints={all:'Выберите тип операции или отдельный раздел.',sale:'Для продажи товара из каталога используйте «+ Продать» выше. Запись вручную — только для продаж вне склада, без списания товара.',purchase:'Записывайте только уже оплаченные закупки и доставку. Поступление товаров на склад оформляется отдельно.',expense:'Записывайте фактические расходы бизнеса, без повторного учёта закупок и доставки.',partners:'Выберите партнёра и тип операции: вложение или возврат.'};
+let finTab='all';
 let current='overview',lowItems=[];
 window.addEventListener('asti-stock',e=>{lowItems=Array.isArray(e.detail)?e.detail:[];sync()});
 function show(name){
@@ -19,7 +23,7 @@ function sync(){
  const authorized=!$('#workspace').hidden;
  const stockOK=authorized&&$('#stock-status').textContent==='Актуальные опубликованные остатки';
  const ledgerOK=authorized&&!$('#ledger-form').hidden;
- const hasRows=ledgerOK&&$('#ledger-rows').children.length>0;
+ const hasRows=ledgerOK&&(window.ASTILedgerView?.hasRows?.()??($('#ledger-rows').children.length>0));
  for(const [id,index] of [['cards',0],['units',1],['low-count',2]])$('#overview-'+id).textContent=stockOK?metric('#stock-metrics',index):'—';
  for(const [id,index] of [['profit',8],['sales',4],['cash',9]])$('#overview-'+id).textContent=hasRows?metric('#ledger-metrics',index):'—';
  $('#overview-fin-note').textContent=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
@@ -31,23 +35,56 @@ function sync(){
  }
  for(const k of Object.keys(kindNames))$('#quick-'+k).disabled=!ledgerOK;
  $('#stock-purchase').disabled=!ledgerOK;
+ $('#quick-preorder').disabled=!authorized||$('#preorder-new-button').disabled;
+ $('#finance-sell-stock').disabled=!authorized;
  if(!authorized){
- current='overview';
+ current='overview';if(finTab!=='all')setFinanceTab('all');
  for(const n of names){$('#view-'+n).hidden=n!=='overview';$('#nav-'+n).setAttribute('aria-current',String(n==='overview'))}
  $('#overview-stock-note').textContent='';$('#overview-fin-note').textContent='';out.replaceChildren();
  }
 }
 for(const n of names)$('#nav-'+n).addEventListener('click',()=>show(n));
 $('#open-stock').addEventListener('click',()=>show('stock'));
+function setFinanceTab(tab){
+ if(!tabs.includes(tab))return;finTab=tab;
+ for(const t of tabs)$('[data-fin-tab="'+t+'"]')?.setAttribute('aria-pressed',String(t===tab));
+ $('#finance-forecast').hidden=tab!=='all';
+ $('#finance-sales').hidden=tab!=='sale';
+ $('#finance-journal').hidden=tab==='analytics';
+ $('#finance-export').hidden=tab!=='all';
+ $('#finance-analytics').hidden=tab!=='analytics';
+ $('#finance-journal').setAttribute('data-mode',tab);
+ $('#finance-journal-title').textContent=tabNames[tab]||'Финансы';
+ $('#finance-operation-hint').textContent=tabHints[tab]||'';
+ const actions=$('#finance-actions');actions.hidden=!['purchase','partners','expense','sale'].includes(tab);
+ if(actions.replaceChildren&&document.createElement){
+  actions.replaceChildren();
+  const options=tab==='purchase'?[['purchase','+ Закупка'],['shipping','+ Доставка']]:tab==='partners'?[['contribution','+ Вложение'],['repayment','Возврат']]:tab==='expense'?[['expense','+ Расход']]:tab==='sale'?[['sale','Продажа вне склада'],['cogs','Себестоимость вне склада']]:[];
+  for(const [kind,label] of options){const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>pick(kind,true));actions.append(b)}
+ }
+ window.ASTILedgerView?.setTab(tab);
+}
+function pick(kind,focus){
+ if($('#ledger-form').hidden||$('#workspace').hidden)return;
+ $('#ledger-kind').value=kind;$('#ledger-kind').dispatchEvent(new Event('change'));
+ if(focus){$('#ledger-form').scrollIntoView({block:'center'});$('#ledger-form').elements.amount.focus({preventScroll:true})}
+}
 function quick(kind){
  if($('#ledger-form').hidden||$('#workspace').hidden)return;
- show('finance');$('#ledger-kind').value=kind;$('#ledger-kind').dispatchEvent(new Event('change'));
- $('#ledger-form').scrollIntoView({block:'center'});$('#ledger-form').elements.amount.focus({preventScroll:true});
+ show('finance');setFinanceTab(kind==='contribution'||kind==='repayment'?'partners':kind==='shipping'?'purchase':kind);
+ pick(kind,kind!=='sale');
 }
+for(const t of tabs)$('[data-fin-tab="'+t+'"]')?.addEventListener('click',()=>{
+ if($('#workspace').hidden)return;setFinanceTab(t);
+ const defaults={sale:'sale',purchase:'purchase',expense:'expense',partners:'contribution'};
+ if(defaults[t])pick(defaults[t],false);
+});
+$('#finance-sell-stock').addEventListener('click',()=>{show('stock');$('#stock-editor-search')?.focus?.()});
+$('#quick-preorder').addEventListener('click',()=>{show('preorders');$('#preorder-new-button').click?.()});
 for(const k of Object.keys(kindNames))$('#quick-'+k).addEventListener('click',()=>quick(k));
 $('#stock-purchase').addEventListener('click',()=>quick('purchase'));
 const observer=new MutationObserver(sync);
 for(const id of ['#stock-metrics','#ledger-metrics','#ledger-rows','#restock-rows','#stock-status'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
-for(const id of ['#workspace','#ledger-form'])observer.observe($(id),{attributes:true,attributeFilter:['hidden']});
-sync();
+for(const id of ['#workspace','#ledger-form','#preorder-new-button'])observer.observe($(id),{attributes:true,attributeFilter:['hidden','disabled']});
+setFinanceTab('all');sync();
 })();
