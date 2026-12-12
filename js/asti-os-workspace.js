@@ -48,7 +48,7 @@ $('#open-stock').addEventListener('click',()=>show('stock'));
 function setFinanceTab(tab){
  if(!tabs.includes(tab))return;finTab=tab;
  for(const t of tabs)$('[data-fin-tab="'+t+'"]')?.setAttribute('aria-pressed',String(t===tab));
- $('#finance-money').hidden=tab!=='all';$('#finance-forecast').hidden=tab!=='all';
+ $('#finance-money').hidden=tab!=='all';$('#finance-supplies').hidden=tab!=='purchase';$('#finance-forecast').hidden=tab!=='all';
  $('#finance-sales').hidden=tab!=='sale';
  $('#finance-journal').hidden=tab==='analytics';
  $('#finance-export').hidden=tab!=='all';
