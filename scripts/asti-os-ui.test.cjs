@@ -241,3 +241,20 @@ test('preorder partial payments, debt, payment history and unknown legacy amount
  assert.equal(paymentState(unknown),'unknown');assert.throws(()=>addPayment(unknown,'100','now'));
  const stats=summarize([{data:p},{data:unknown},{data:{...complete,status:'closed'}}]);assert.equal(stats.paid,250050);assert.equal(stats.debt,249950);assert.equal(stats.owing,1);assert.equal(stats.paidUnknown,1);
 });
+
+test('fixed tariff snapshots calculate delivery by weight and preserve unknown values',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-preorders.js'),{document,window,URL});
+ const {createData,economics,weightGrams,deliveryCalc,patchData}=window.ASTIPreorders;
+ const item={name:'Брюки',type:'Брюки',color:'Чёрный',size:'M',qty:'2',rub:'3000',cny:'70',weight:'0.6'};
+ const input={client:'Тест',items:[item,{...item,size:'L',qty:'1',weight:'0.8'}],rate:'13',tariff:'400',shipping:'',paid:'2000'};
+ const d=createData(input,'weight-test','2026-12-13T10:00:00Z'),e=economics(d);
+ assert.equal(e.weight,2000);assert.equal(e.delivery,80000);assert.equal(e.buy,273000);assert.equal(e.cost,353000);assert.equal(e.profit,547000);
+ assert.equal(d.asti_os.shipping_per_kg_minor,40000);assert.equal(d.items[0].weight_g,600);
+ assert.equal(economics(createData({...input,shipping:'900'},'id','2026-12-13T10:00:00Z')).delivery,90000);
+ assert.equal(economics(createData({...input,items:[{...item,weight:''}]},'id','2026-12-13T10:00:00Z')).delivery,null);
+ assert.equal(economics(patchData(d,'transit','2000','13','')).delivery,80000);
+ assert.equal(weightGrams('0,125'),125);assert.throws(()=>weightGrams('-1'));assert.throws(()=>weightGrams('0'));
+ assert.equal(deliveryCalc(d.items,null),null);
+});
