@@ -2,13 +2,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-function harness(p,fetcher){
+function harness(p,fetcher,sessionStorage=undefined){
  const nodes=new Map();
  function el(){return {hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},get lastChild(){return this.children.at(-1)},addEventListener(n,f){this.handlers[n]=f},querySelector(){return this.button??=el()}}}
  const $=s=>{if(!nodes.has(s))nodes.set(s,el());return nodes.get(s)};
  const document={querySelector:$,createElement:el,addEventListener(){}};
  const window={ASTI_CONFIG:{SUPABASE_URL:'https://vmxpylqftsjyzlavoqfj.supabase.co',SUPABASE_ANON_KEY:'test-public-key'},addEventListener(){}};
- const ctx={document,window,URL,URLSearchParams,fetch:fetcher,Intl,Date,console,crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000001'},localStorage:{getItem(){return null},setItem(){}}};
+ const ctx={document,window,URL,URLSearchParams,sessionStorage,fetch:fetcher,Intl,Date,console,crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000001'},localStorage:{getItem(){return null},setItem(){}}};
  vm.runInNewContext(read(p),ctx);
  return $;
 }
@@ -371,4 +371,26 @@ test('verified unit cost only uses matching stock version, variant and remaining
  assert.equal(api.knownUnitCost(p,{...v,n:2},[row]),null);
  assert.equal(api.knownUnitCost(p,{...v,size:'L'},[row]),null);
  assert.equal(api.knownUnitCost(p,{...v,index:-1},[row]),null);
+});
+
+test('ASTI OS restores tab session on reload, renews expired tokens, and clears on logout',async()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ let passwordCalls=0,refreshCalls=0,logoutCalls=0,expected='access-1';
+ const fetcher=async(url,options)=>{
+  if(url.includes('grant_type=password')){passwordCalls++;return response({access_token:'access-1',refresh_token:'refresh-1',expires_in:3600})}
+  if(url.includes('grant_type=refresh_token')){refreshCalls++;assert.equal(JSON.parse(options.body).refresh_token,'refresh-1');expected='access-2';return response({access_token:expected,refresh_token:'refresh-2',expires_in:3600})}
+  if(url.includes('/auth/v1/logout')){logoutCalls++;return response({})}
+  assert.equal(options.headers.Authorization,'Bearer '+expected);
+  if(url.includes('is_fin_member'))return response(true);
+  return response([]);
+ };
+ const first=harness('js/asti-os-finance.js',fetcher,storage);await login(first);
+ assert.equal(first('#workspace').hidden,false);assert.equal(passwordCalls,1);
+ const key='asti-os-session-v1',saved=JSON.parse(data.get(key));assert.equal(saved.refresh_token,'refresh-1');assert.equal(Object.hasOwn(saved,'password'),false);
+ const second=harness('js/asti-os-finance.js',fetcher,storage);await settle();await settle();
+ assert.equal(second('#workspace').hidden,false);assert.equal(second('#login').hidden,true);assert.equal(passwordCalls,1);assert.equal(refreshCalls,0);
+ storage.setItem(key,JSON.stringify({...saved,expires_at:1}));
+ const third=harness('js/asti-os-finance.js',fetcher,storage);await settle();await settle();
+ assert.equal(third('#workspace').hidden,false);assert.equal(third('#login').hidden,true);assert.equal(refreshCalls,1);assert.equal(JSON.parse(data.get(key)).refresh_token,'refresh-2');
+ third('#logout').handlers.click();await settle();assert.equal(third('#workspace').hidden,true);assert.equal(data.has(key),false);assert.equal(logoutCalls,1);
 });
