@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s);
-let rows=[],canEdit=false,version=0,api=null,busy=false;
+let rows=[],canEdit=false,version=0,api=null,busy=false,loaded=false;
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 function variants(p){
  const c=Array.isArray(p.colors)?p.colors:[];
@@ -115,28 +115,33 @@ function allocationEditor(p){
 function render(){
  const out=$('#stock-editor-list');out.replaceChildren();
  const q=$('#stock-editor-search').value.trim().toLocaleLowerCase('ru'),filter=$('#stock-editor-filter').value;
- for(const p of rows.filter(p=>[p.name,p.category,...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)))){
-  const card=el('article',undefined,'inventory-item'),head=el('div',undefined,'inventory-head'),img=picture(p);
-  if(img){const i=el('img');i.src=img;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';head.append(i)}
-  const title=el('div');title.append(el('strong',p.name),el('small',(p.category||'Товар')+' · '+p.stock+' шт.'));head.append(title);card.append(head);
+ const filtered=rows.filter(p=>[p.name,p.category,...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)));
+ for(const [id,value] of [['inventory-total',rows.length],['inventory-units',rows.reduce((n,p)=>n+p.stock,0)],['inventory-low',rows.filter(p=>p.stock>0&&p.stock<=2).length]])$('#'+id).textContent=loaded?String(value):'—';
+ $('#inventory-shown').textContent=loaded?'Показано '+filtered.length+' из '+rows.length:'';
+ for(const p of filtered){
+  const card=el('article',undefined,'inventory-item'),media=el('div',undefined,'inventory-media'),body=el('div',undefined,'inventory-body'),head=el('div',undefined,'inventory-head'),img=picture(p);
+  media.append(el('span','A S T I','no-photo'));
+  if(img){const i=el('img');i.src=img;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';i.addEventListener('error',()=>i.remove());media.append(i)}
+  const title=el('div');title.append(el('strong',p.name),el('small',(p.category||'Товар')+' · '+p.stock+' шт.'));head.append(title);media.append(el('span',p.stock===0?'Нет в наличии':p.stock<=2?'Осталось '+p.stock:'В наличии','inventory-stock-state'+(p.stock===0?' zero':p.stock<=2?' low':'')));card.append(media,body);body.append(head);
   const prices=el('div',undefined,'inventory-prices');const retail=el('div');retail.append(el('small','Продажа'),el('strong',money(p.price,'₽')));if(p.old_price!=null)retail.append(el('s',money(p.old_price,'₽')));
-  const source=el('div');source.append(el('small','Закупка'),el('strong',money(p.source_price_cny,'¥')));prices.append(retail,source);card.append(prices);
-  const tags=el('div',undefined,'inventory-tags');for(const size of p.sizes||[])tags.append(el('span',size));for(const c of p.colors||[]){const tag=el('span',c.name||'Цвет');if(/^#[0-9a-f]{6}$/i.test(c.hex||'')){const dot=el('i');dot.style.backgroundColor=c.hex;tag.prepend(dot)}tags.append(tag)}card.append(tags);
-  if(canEdit){card.append(editor(p));const a=allocationEditor(p);if(a)card.append(a)}
+  const source=el('div');source.append(el('small','Закупка'),el('strong',money(p.source_price_cny,'¥')));prices.append(retail,source);body.append(prices);
+  const tags=el('div',undefined,'inventory-tags');for(const size of p.sizes||[])tags.append(el('span',size));for(const c of p.colors||[]){const tag=el('span',c.name||'Цвет');if(/^#[0-9a-f]{6}$/i.test(c.hex||'')){const dot=el('i');dot.style.backgroundColor=c.hex;tag.prepend(dot)}tags.append(tag)}body.append(tags);
+  const edits=el('div',undefined,'inventory-edits');if(canEdit){edits.append(editor(p));const alloc=allocationEditor(p);if(alloc)edits.append(alloc)}
   const a=variants(p);
-  if(!a){card.append(el('p','Нужно уточнить распределение по цветам и размерам.','hint'));out.append(card);continue}
+  if(!a){body.append(el('p','Уточните остатки по цветам и размерам.','inventory-hint'));if(canEdit)body.append(edits);out.append(card);continue}
+  const vh=el('div',undefined,'variant-heading');vh.append(el('span','Цвет / размер'),el('span','Кол-во'));body.append(vh);
   for(const v of a){
    const line=el('div',undefined,'inventory-variant'),label=el('span',v.label),minus=el('button','−'),count=el('strong',String(v.n)),plus=el('button','+');
    minus.type=plus.type='button';minus.disabled=busy||!canEdit||v.n===0;plus.disabled=busy||!canEdit;minus.setAttribute('aria-label','Убрать одну единицу: '+p.name+' '+v.label);plus.setAttribute('aria-label','Добавить одну единицу: '+p.name+' '+v.label);
    minus.addEventListener('click',()=>mutate(p,v,-1));plus.addEventListener('click',()=>mutate(p,v,1));
-   const controls=el('div',undefined,'inventory-controls');controls.append(minus,count,plus);line.append(label,controls);card.append(line)
+   const controls=el('div',undefined,'inventory-controls');controls.append(minus,count,plus);line.append(label,controls);body.append(line)
   }
-  out.append(card)
+  if(canEdit)body.append(edits);out.append(card)
  }
- if(!out.children.length)out.append(el('p','Нет товаров по выбранному фильтру.','hint'));
+ if(!out.children.length)out.append(el('p',busy?'Загружаем каталог…':loaded?'Нет товаров по выбранному фильтру.':'Каталог недоступен.','hint'));
 }
 async function load(request,refresh){
- const ticket=++version;api={request,refresh};busy=true;canEdit=false;rows=[];render();
+ const ticket=++version;api={request,refresh};busy=true;canEdit=false;loaded=false;rows=[];render();
  $('#stock-editor-status').textContent='Загрузка склада…';
  try{
   const admin=await (await request('/rest/v1/rpc/is_admin','POST',{})).json();
@@ -150,9 +155,9 @@ async function load(request,refresh){
    if(!Array.isArray(batch)||!batch.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.updated_at==='string'&&validCount(p.stock)))throw Error('format');
    all.push(...batch);if(batch.length<200){complete=true;break}
   }
-  if(!complete)throw Error('limit');rows=all;
+  if(!complete)throw Error('limit');rows=all;loaded=true;
   $('#stock-editor-status').textContent=canEdit?'Изменения сохраняются в каталоге ASTI Shop.':'Просмотр: для изменения остатков нужны права администратора магазина.';
- }catch(e){if(ticket===version){rows=[];canEdit=false;$('#stock-editor-status').textContent='Не удалось загрузить склад. Обновите страницу.'}}
+ }catch(e){if(ticket===version){rows=[];loaded=false;canEdit=false;$('#stock-editor-status').textContent='Не удалось загрузить склад. Обновите страницу.'}}
  finally{if(ticket===version){busy=false;render()}}
 }
 async function mutate(p,v,delta){return save(p,()=>change(p,v,delta))}
@@ -174,7 +179,7 @@ async function save(p,makePatch){
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
-function clear(){version++;rows=[];api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';}
+function clear(){version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
 window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch};
