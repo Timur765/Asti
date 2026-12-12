@@ -81,5 +81,15 @@ test('shared ledger separates purchases from profit and saves only actual operat
  const e={preventDefault(){},currentTarget:form};
  await form.handlers.submit(e);assert.match($('#ledger-status').textContent,/не подтверждено/);
  await form.handlers.submit(e);assert.equal(posts,2);assert.match($('#ledger-status').textContent,/сохранена/);assert.equal($('#ledger-rows').children.length,7);
- $('#logout').handlers.click();assert.equal($('#ledger-rows').children.length,0);assert.equal($('#ledger-form').hidden,true);assert.equal($('#report-text').value,'');assert.equal($('#month-rows').children.length,0);
+ $('#logout').handlers.click();assert.equal($('#ledger-rows').children.length,0);assert.equal($('#ledger-form').hidden,true);assert.equal($('#backup-json').disabled,true);assert.equal($('#backup-csv').disabled,true);assert.equal($('#report-text').value,'');assert.equal($('#month-rows').children.length,0);
+});
+
+test('journal backup preserves amounts and prevents spreadsheet formula injection',()=>{
+ const source=read('js/asti-os-finance.js');
+ const start=source.indexOf('function backupJSON('),end=source.indexOf('function downloadBackup(');
+ assert.ok(start>=0&&end>start);
+ const api=vm.runInNewContext(source.slice(start,end)+'\n({backupJSON,backupCSV})',{Date});
+ const rows=[{id:'one',day:'2026-12-12',kind:'expense',partner:null,amount_minor:-12345,note:'=SUM(1,2)'},{id:'two',day:'2026-12-12',kind:'sale',partner:null,amount_minor:67890,note:'A;"B"'}];
+ const json=JSON.parse(api.backupJSON(rows));assert.equal(json.currency,'RUB');assert.equal(json.amountUnit,'kopeck');assert.equal(json.entries[0].amount_minor,-12345);assert.equal(json.entries[0].note,'=SUM(1,2)');assert.equal(json.entries.length,2);
+ const csv=api.backupCSV(rows);assert.ok(csv.includes("\"'=SUM(1,2)\""));assert.ok(csv.includes('"A;""B"""'));assert.ok(csv.includes(';-12345;'));assert.equal(csv.charCodeAt(0),0xFEFF);
 });
