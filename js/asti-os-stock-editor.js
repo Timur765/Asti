@@ -41,13 +41,88 @@ function picture(p){
  return null;
 }
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
+function price(value,decimal=false){
+ const v=String(value??'').trim().replace(',','.');
+ if(!v)return null;
+ if(!(decimal?/^\d{1,9}(?:\.\d{1,2})?$/:/^\d{1,10}$/).test(v))throw Error('price');
+ const n=Number(v);
+ if(!Number.isFinite(n)||n<0||n>2147483647)throw Error('price');
+ return n;
+}
+function money(n,unit){return n==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' '+unit}
+function detailsPatch(values){
+ const name=String(values.name??'').trim();
+ if(!name||name.length>200)throw Error('name');
+ return {name,price:price(values.price),old_price:price(values.old_price),source_price_cny:price(values.source_price_cny,true)};
+}
+function allocationPatch(p,groups){
+ if(!Array.isArray(p.colors)||!p.colors.length||groups.length!==p.colors.length)throw Error('colors');
+ const colors=JSON.parse(JSON.stringify(p.colors)),allSizes=new Set();let total=0;
+ for(let i=0;i<groups.length;i++){
+  const group=groups[i],name=String(group.name??'').trim();
+  if(!name||name.length>100||!group.entries.length)throw Error('color');
+  const map=Object.create(null),sizes=[];
+  for(const entry of group.entries){
+   const size=String(entry.size??'').trim(),raw=String(entry.n??'').trim();
+   if(!size||size.length>40||Object.hasOwn(map,size)||!/^\d{1,10}$/.test(raw))throw Error('size');
+   const n=Number(raw);if(!validCount(n)||n>2147483647)throw Error('count');
+   map[size]=n;sizes.push(size);allSizes.add(size);total+=n;
+  }
+  colors[i].name=name;colors[i].sizes=sizes;colors[i].stock_by_size=map;
+ }
+ if(new Set(colors.map(c=>c.name.toLocaleLowerCase('ru'))).size!==colors.length||total!==p.stock)throw Error('total');
+ return {colors,sizes:[...allSizes]};
+}
+function field(form,label,value,type='text'){
+ const l=el('label',label),input=el('input');input.type=type;input.value=value??'';
+ if(type==='number'){input.min='0';input.step='any';input.inputMode='decimal'}
+ l.append(input);form.append(l);return input;
+}
+function action(txt,fn,primary=false){const b=el('button',txt,primary?'primary':undefined);b.type='button';b.disabled=busy||!canEdit;b.addEventListener('click',fn);return b}
+function editor(p){
+ const d=el('details',undefined,'inventory-details'),sum=el('summary','Изменить карточку'),body=el('div');
+ const name=field(body,'Название',p.name),retail=field(body,'Цена продажи, ₽',p.price,'number'),old=field(body,'Старая цена, ₽',p.old_price,'number'),source=field(body,'Цена закупки, ¥',p.source_price_cny,'number');
+ const note=el('p','','hint');body.append(action('Сохранить цены и название',()=>{
+  try{const patch=detailsPatch({name:name.value,price:retail.value,old_price:old.value,source_price_cny:source.value});save(p,()=>patch)}
+  catch(e){note.textContent='Проверьте название и цены. Рубли — целые числа, юани — до двух знаков после запятой.'}
+ },true),note);
+ d.append(sum,body);return d;
+}
+function allocationEditor(p){
+ const colors=Array.isArray(p.colors)?p.colors:[];
+ // Legacy cards can use two size labels for one physical size: do not split aliases automatically.
+ if(!colors.length||(!variants(p)?.some(v=>v.index>=0)&&colors.length===1))return null;
+ const d=el('details',undefined,'inventory-details'),sum=el('summary','Редактировать цвета и размеры'),body=el('div'),groups=[];
+ body.append(el('p','Укажите фактические количества для каждого размера. Сумма должна равняться '+p.stock+' шт. Пустое поле не считается нулём.','hint'));
+ for(const c of colors){
+  const block=el('div',undefined,'allocation-group'),name=field(block,'Цвет',c.name),entries=[];
+  const opts=Array.isArray(c.sizes)&&c.sizes.length?c.sizes:p.sizes||[];
+  const known=c.stock_by_size&&typeof c.stock_by_size==='object'?c.stock_by_size:{};
+  const add=(size='',n='')=>{
+   const line=el('div',undefined,'allocation-line'),sizeInput=field(line,'Размер',size),count=field(line,'Количество',n,'number');count.step='1';
+   const e={sizeInput,count};const remove=action('Убрать',()=>{entries.splice(entries.indexOf(e),1);line.remove()});line.append(remove);entries.push(e);block.insertBefore(line,more);
+  };
+  const more=action('+ Размер',()=>add());block.append(more);
+  for(const size of new Set([...opts,...Object.keys(known)]))add(size,Object.hasOwn(known,size)?known[size]:'');
+  groups.push({name,entries});body.append(block);
+ }
+ const note=el('p','','hint');
+ body.append(action('Сохранить цвета и размеры',()=>{
+  try{const patch=allocationPatch(p,groups.map(g=>({name:g.name.value,entries:g.entries.map(e=>({size:e.sizeInput.value,n:e.count.value}))})));save(p,()=>patch)}
+  catch(e){note.textContent='Проверьте уникальность цветов и размеров, заполните все количества. Сумма должна равняться общему остатку.'}
+ },true),note);d.append(sum,body);return d;
+}
 function render(){
  const out=$('#stock-editor-list');out.replaceChildren();
  const q=$('#stock-editor-search').value.trim().toLocaleLowerCase('ru'),filter=$('#stock-editor-filter').value;
- for(const p of rows.filter(p=>p.name.toLocaleLowerCase('ru').includes(q)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)))){
+ for(const p of rows.filter(p=>[p.name,p.category,...(p.sizes||[]),...(p.colors||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)&&(filter==='all'||(filter==='zero'?p.stock===0:filter==='low'?p.stock>0&&p.stock<=2:p.stock>0)))){
   const card=el('article',undefined,'inventory-item'),head=el('div',undefined,'inventory-head'),img=picture(p);
   if(img){const i=el('img');i.src=img;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';head.append(i)}
-  const title=el('div');title.append(el('strong',p.name),el('small',(p.price==null?'Цена не указана':new Intl.NumberFormat('ru-RU').format(p.price)+' ₽')+' · '+p.stock+' шт.'));head.append(title);card.append(head);
+  const title=el('div');title.append(el('strong',p.name),el('small',(p.category||'Товар')+' · '+p.stock+' шт.'));head.append(title);card.append(head);
+  const prices=el('div',undefined,'inventory-prices');const retail=el('div');retail.append(el('small','Продажа'),el('strong',money(p.price,'₽')));if(p.old_price!=null)retail.append(el('s',money(p.old_price,'₽')));
+  const source=el('div');source.append(el('small','Закупка'),el('strong',money(p.source_price_cny,'¥')));prices.append(retail,source);card.append(prices);
+  const tags=el('div',undefined,'inventory-tags');for(const size of p.sizes||[])tags.append(el('span',size));for(const c of p.colors||[]){const tag=el('span',c.name||'Цвет');if(/^#[0-9a-f]{6}$/i.test(c.hex||'')){const dot=el('i');dot.style.backgroundColor=c.hex;tag.prepend(dot)}tags.append(tag)}card.append(tags);
+  if(canEdit){card.append(editor(p));const a=allocationEditor(p);if(a)card.append(a)}
   const a=variants(p);
   if(!a){card.append(el('p','Нужно уточнить распределение по цветам и размерам.','hint'));out.append(card);continue}
   for(const v of a){
@@ -69,7 +144,7 @@ async function load(request,refresh){
   canEdit=admin===true;
   const all=[];let complete=false;
   for(let offset=0;offset<100000;offset+=200){
-   const q=new URLSearchParams({select:'id,name,price,stock,status,colors,sizes,images,updated_at',is_published:'eq.true',is_external:'eq.false',status:'in.(in_stock,out_of_stock)',order:'name.asc,id.asc',limit:200,offset});
+   const q=new URLSearchParams({select:'id,name,category,price,old_price,source_price_cny,stock,status,colors,sizes,images,updated_at',is_published:'eq.true',is_external:'eq.false',status:'in.(in_stock,out_of_stock)',order:'name.asc,id.asc',limit:200,offset});
    const batch=await (await request('/rest/v1/products?'+q)).json();
    if(ticket!==version)return;
    if(!Array.isArray(batch)||!batch.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.updated_at==='string'&&validCount(p.stock)))throw Error('format');
@@ -80,12 +155,13 @@ async function load(request,refresh){
  }catch(e){if(ticket===version){rows=[];canEdit=false;$('#stock-editor-status').textContent='Не удалось загрузить склад. Обновите страницу.'}}
  finally{if(ticket===version){busy=false;render()}}
 }
-async function mutate(p,v,delta){
+async function mutate(p,v,delta){return save(p,()=>change(p,v,delta))}
+async function save(p,makePatch){
  if(busy||!canEdit||!api)return;
  const ticket=version,session=api;busy=true;render();
  let message='';
  try{
-  const patch=change(p,v,delta);
+  const patch=makePatch();
   const q=new URLSearchParams({id:'eq.'+p.id,updated_at:'eq.'+p.updated_at,stock:'eq.'+p.stock,is_published:'eq.true',is_external:'eq.false',status:'eq.'+p.status});
   const result=await (await session.request('/rest/v1/products?'+q,'PATCH',patch,undefined,{Prefer:'return=representation'})).json();
   if(ticket!==version)return;
@@ -94,12 +170,12 @@ async function mutate(p,v,delta){
  }catch(e){if(ticket===version)message='Изменение не подтверждено. Остатки обновлены из базы; проверьте число перед повтором.'}
  if(ticket!==version)return;
  await load(session.request,session.refresh);
- if(api!==session&&version!==ticket+1)return;
+ if(version!==ticket+1)return;
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
 function clear(){version++;rows=[];api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
-window.ASTIStockEditor={load,clear,variants,change};
+window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch};
 })();
