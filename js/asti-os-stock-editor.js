@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s);
-let rows=[],canEdit=false,version=0,api=null,busy=false,loaded=false,pendingSale=null;
+let rows=[],canEdit=false,version=0,api=null,busy=false,loaded=false,pendingSale=null,variantCosts=[];
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 function variants(p){
  const c=Array.isArray(p.colors)?p.colors:[];
@@ -219,6 +219,12 @@ function saleBody(p,v,revenue,cost,id){
  if(!v||v.n<1||p.status!=='in_stock')throw Error('variant');
  return {p_request:id,p_product:p.id,p_version:p.updated_at,p_color:v.index,p_size:v.size,p_revenue:saleMinor(revenue),p_cost:saleMinor(cost)};
 }
+function knownUnitCost(p,v,costs){
+ if(!v||v.index<0||!Number.isSafeInteger(v.n)||v.n<1)return null;
+ const c=costs.find(c=>c.product_id===p.id&&c.color_index===v.index&&c.size===v.size&&c.stock_version===p.updated_at&&c.units===v.n);
+ if(!c||!Number.isSafeInteger(c.cost_minor)||c.cost_minor<1)return null;
+ const n=Math.round(c.cost_minor/c.units);return n>0?n:null;
+}
 function saleEditor(p,options,onSaved=null){
  const d=el('details',undefined,'inventory-details sale-details'),sum=el('summary','Продать 1 шт.'),body=el('div'),select=el('select'),label=el('label','Цвет и размер');
  const available=options.filter(v=>v.n>0);
@@ -227,19 +233,28 @@ function saleEditor(p,options,onSaved=null){
  label.hidden=true;
  const choices=el('div',undefined,'quick-variants'),buttons=[];
  choices.append(el('small','Цвет и размер'));const chipRow=el('div',undefined,'quick-chips');choices.append(chipRow);
- function syncChoice(){for(const [i,b] of buttons)b.setAttribute('aria-pressed',String(select.value===String(i)))}
+ let applyCost=()=>{};function syncChoice(){for(const [i,b] of buttons)b.setAttribute('aria-pressed',String(select.value===String(i)));applyCost()}
  for(const [i,v] of available.entries()){const b=el('button',v.label+' · '+v.n+' шт.','quick-chip');b.type='button';b.disabled=busy||!canEdit;b.onclick=()=>{if(busy)return;select.value=String(i);syncChoice()};buttons.push([i,b]);chipRow.append(b)}
  d.addEventListener('toggle',syncChoice);syncChoice();body.append(choices);
  const revenue=field(body,'Фактически получено, ₽',p.price,'number'),cost=field(body,'Себестоимость с доставкой, ₽','','number');
+ const costNote=el('p','','hint');body.append(costNote);
  const info=el('p','Списание произойдёт только после подтверждения оплаченной продажи.','hint'),profit=el('p','Валовая прибыль: —','sale-profit'),note=el('p','','hint');
  function calc(){try{profit.textContent='Валовая прибыль: '+money((saleMinor(revenue.value)-saleMinor(cost.value))/100,'₽')}catch{profit.textContent='Валовая прибыль: —'}}
- revenue.addEventListener('input',calc);cost.addEventListener('input',calc);
+ let quoted=null,lastChoice=null;
+ applyCost=()=>{
+  const v=available[Number(select.value)],key=v?.index+':'+v?.size;
+  if(key===lastChoice)return;lastChoice=key;quoted=knownUnitCost(p,v,variantCosts);
+  cost.value=quoted===null?'':(quoted/100).toFixed(2);
+  costNote.textContent=quoted===null?'Себестоимость не подтверждена закупками. Введите фактическую сумму с доставкой.':'Подставлена средняя фактическая себестоимость оставшихся вещей этого варианта.';
+  calc();
+ };
+ revenue.addEventListener('input',calc);cost.addEventListener('input',()=>{calc();costNote.textContent=quoted!==null&&Number(cost.value)===quoted/100?'Себестоимость из учтённых поставок.':'Вручную введённая себестоимость.'});applyCost();
  const submit=action('Подтвердить продажу',async()=>{
   if(busy||!api||!canEdit)return;
   if(pendingProduct){note.textContent='Сначала проверьте публикацию нового товара.';return}
   let payload;
   try{
-   const candidate=saleBody(p,available[Number(select.value)],revenue.value,cost.value,pendingSale?.p_request||crypto.randomUUID());
+   const candidate={...saleBody(p,available[Number(select.value)],revenue.value,cost.value,pendingSale?.p_request||crypto.randomUUID()),p_auto:quoted!==null&&saleMinor(cost.value)===quoted};
    if(pendingSale&&JSON.stringify(candidate)!==JSON.stringify(pendingSale)){note.textContent='Есть неподтверждённая продажа. Повторите прежние данные или проверьте историю после обновления.';return}
    payload=candidate;
   }catch{note.textContent='Введите фактическую цену и себестоимость больше нуля.';return}
@@ -247,7 +262,7 @@ function saleEditor(p,options,onSaved=null){
   const ticket=version,session=api;busy=true;submit.disabled=true;select.disabled=revenue.disabled=cost.disabled=true;note.textContent='Сохраняем продажу…';
   let ok=false;
   try{
-   const result=await (await session.request('/rest/v1/rpc/asti_os_sell_one','POST',payload)).json();
+   const result=await (await session.request('/rest/v1/rpc/asti_os_sell_costed','POST',payload)).json();
    if(ticket!==version)return;
    if(result?.id!==payload.p_request||!validCount(result.stock_after))throw Error('response');
    pendingSale=null;ok=true;
@@ -345,7 +360,7 @@ function render(){
  if(!out.children.length)out.append(el('p',busy?'Загружаем каталог…':loaded?'Нет товаров по выбранному фильтру.':'Каталог недоступен.','hint'));
 }
 async function load(request,refresh){
- const ticket=++version;api={request,refresh};busy=true;canEdit=false;loaded=false;rows=[];render();
+ const ticket=++version;api={request,refresh};busy=true;canEdit=false;loaded=false;rows=[];variantCosts=[];render();
  $('#stock-editor-status').textContent='Загрузка склада…';
  try{
   const admin=await (await request('/rest/v1/rpc/is_admin','POST',{})).json();
@@ -360,6 +375,7 @@ async function load(request,refresh){
    all.push(...batch);if(batch.length<200){complete=true;break}
   }
   if(!complete)throw Error('limit');rows=all;loaded=true;updateCategories();
+ if(canEdit){try{const costs=[];for(let offset=0;offset<100000;offset+=200){const q=new URLSearchParams({select:'product_id,color_index,size,stock_version,units,cost_minor',order:'product_id.asc,color_index.asc,size.asc',limit:200,offset});const batch=await(await request('/rest/v1/asti_os_variant_costs?'+q)).json();if(ticket!==version)return;if(!Array.isArray(batch))throw Error('format');costs.push(...batch);if(batch.length<200){variantCosts=costs;break}}}catch{variantCosts=[]}}
   if(pendingSale){const check=await (await request('/rest/v1/asti_os_sales?id=eq.'+pendingSale.p_request+'&select=id')).json();if(ticket!==version)return;if(Array.isArray(check)&&check.length===1){pendingSale=null;await refresh(true);if(ticket!==version)return;}}
   if(pendingProduct&&rows.some(r=>r.id===pendingProduct.id)){pendingProduct=null;$('#new-product-form').reset();$('#new-product-status').textContent='Товар опубликован в ASTI Shop.';}
   $('#stock-editor-status').textContent=canEdit?'Изменения сохраняются в каталоге ASTI Shop.':'Просмотр: для изменения остатков нужны права администратора магазина.';
@@ -386,7 +402,7 @@ async function save(p,makePatch){
  await session.refresh();
  if(version===ticket+1)$('#stock-editor-status').textContent=message;
 }
-function clear(){quickSaleId=null;if($('#quick-sale-panel'))$('#quick-sale-panel').hidden=true;if($('#quick-sale-search'))$('#quick-sale-search').value='';for(const id of ['#quick-sale-products','#quick-sale-fields'])$('#'+id.slice(1))?.replaceChildren?.();if($('#quick-sale-message'))$('#quick-sale-message').textContent='';selection.clear();pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
+function clear(){variantCosts=[];quickSaleId=null;if($('#quick-sale-panel'))$('#quick-sale-panel').hidden=true;if($('#quick-sale-search'))$('#quick-sale-search').value='';for(const id of ['#quick-sale-products','#quick-sale-fields'])$('#'+id.slice(1))?.replaceChildren?.();if($('#quick-sale-message'))$('#quick-sale-message').textContent='';selection.clear();pendingSale=null;pendingProduct=null;$('#new-product-form').reset();$('#new-product-panel').hidden=true;$('#new-product-panel').open=false;$('#new-product-status').textContent='';version++;rows=[];loaded=false;api=null;busy=false;canEdit=false;$('#stock-editor-list').replaceChildren();$('#stock-editor-status').textContent='';$('#stock-editor-search').value='';for(const id of ['inventory-total','inventory-units','inventory-low'])$('#'+id).textContent='—';$('#inventory-shown').textContent='';updateCategories();$('#inventory-sort').value='name';$('#stock-editor-filter').value='all';}
 $('#stock-editor-search').addEventListener('input',render);
 $('#stock-editor-filter').addEventListener('change',render);
 $('#inventory-category').addEventListener('change',render);
@@ -394,5 +410,5 @@ $('#inventory-sort').addEventListener('change',render);
 $('#inventory-cards-mode').addEventListener('click',()=>setLayout('cards'));
 $('#inventory-list-mode').addEventListener('click',()=>setLayout('list'));
 if($('#new-product-form').elements)setupProductForm();
-window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts,saleMinor,saleBody,newProduct,openQuickSale,sellableProducts};
+window.ASTIStockEditor={load,clear,variants,change,detailsPatch,allocationPatch,filterProducts,saleMinor,saleBody,newProduct,openQuickSale,sellableProducts,knownUnitCost};
 })();
