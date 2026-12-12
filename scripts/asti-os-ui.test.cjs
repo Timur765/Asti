@@ -282,3 +282,31 @@ test('journal filters by operation and actual date without changing financial to
  assert.equal(api.filterLedger(rows,'partners','саид','month','2026-12-13').length,1);
  assert.equal(api.filterLedger(rows,'all','','all','2026-12-13').length,5);
 });
+
+test('purchase calculator uses fixed yuan rate and per-kg shipping, does not invent delivery',()=>{
+ const source=read('js/asti-os-finance.js');
+ const start=source.indexOf('function purchaseCalculation('),end=source.indexOf('function updatePurchaseCalc(',start);
+ assert.ok(start>=0&&end>start);
+ const calc=vm.runInNewContext(source.slice(start,end)+'\n purchaseCalculation');
+ const p=calc({qty:'4',cny:'70',rate:'13',weight:'0.6',tariff:'400'});
+ assert.equal(p.goods,364000);assert.equal(p.grams,2400);assert.equal(p.delivery,96000);assert.equal(p.total,460000);
+ assert.equal(calc({qty:'4',cny:'70',rate:'13',weight:'',tariff:'400'}).delivery,null);
+ assert.throws(()=>calc({qty:'4',cny:'70',rate:''}));assert.throws(()=>calc({qty:'1.5',cny:'70',rate:'13'}));
+});
+test('cash and profit breakdowns do not subtract procurement twice',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function moneyBreakdown('),end=source.indexOf('function renderMoneyGuide(',start);
+ const calc=vm.runInNewContext(source.slice(start,end)+'\n moneyBreakdown');
+ const t={cash:600000n,net:100000n,contribution:500000n,sale:300000n,repayment:0n,purchase:200000n,shipping:0n,expense:0n,cogs:200000n};
+ const d=calc(t);
+ assert.equal(d.cashLines.reduce((a,x)=>a+x[1],0n),d.cash);
+ assert.equal(d.profitLines.reduce((a,x)=>a+x[1],0n),d.profit);
+});
+test('quick sale only offers available products with known variants',()=>{
+ const document={querySelector(){return {addEventListener(){}}}},window={};
+ vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
+ const {sellableProducts}=window.ASTIStockEditor;
+ const p={name:'Брюки',category:'pants',status:'in_stock',stock:2,sizes:['M'],colors:[{name:'Чёрный',stock_by_size:{M:2}}]};
+ assert.equal(sellableProducts([p],'брюки m').length,1);
+ assert.equal(sellableProducts([{...p,stock:0,status:'out_of_stock'}],'').length,0);
+ assert.equal(sellableProducts([{...p,stock:3}],'').length,0);
+});
