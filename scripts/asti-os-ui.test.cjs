@@ -188,3 +188,22 @@ test('warehouse new product uses actual variant counts and explicit publication 
  assert.throws(()=>newProduct({...values,variants:'Чёрный | M | 2\nЧёрный | M | 1'},'id'));
  assert.throws(()=>newProduct({...values,images:'http://example.invalid/photo'},'id'));
 });
+
+test('preorders calculate item totals, known debt, archive and prohibit closing unpaid orders',()=>{
+ const nodes=new Map();
+ const document={querySelector(s){if(!nodes.has(s))nodes.set(s,{addEventListener(){}});return nodes.get(s)}};
+ const window={};vm.runInNewContext(read('js/asti-os-preorders.js'),{document,window});
+ const {createData,patchData,summarize,balance,stage}=window.ASTIPreorders;
+ const d=createData({client:'Тест',items:'Брюки | Чёрный | M | 2 | 2500\nКуртка | Белый | L | 1 | 4000',paid:'3000'},'test-id-1234','2026-12-13T10:00:00Z');
+ assert.equal(d.total,9000);assert.equal(d.items.length,2);assert.equal(balance(d),600000);
+ assert.equal(stage(patchData(d,'transit','3000')),'transit');
+ assert.throws(()=>patchData(d,'closed','3000'));
+ assert.equal(stage(patchData(d,'closed','9000')),'closed');
+ assert.equal(stage(patchData(d,'cancelled','3000')),'cancelled');
+ assert.throws(()=>patchData({...d,status:'cancelled'},'new','0'));
+ const unknown=createData({client:'Тест',items:'Сумка | Чёрный | ONE SIZE | 1 | 2000',paid:''},'unknown-id','2026-12-13T10:00:00Z');
+ assert.equal(balance(unknown),null);
+ const stats=summarize([{data:d},{data:unknown},{data:{...d,status:'cancelled'}}]);
+ assert.equal(stats.active,2);assert.equal(stats.debt,600000);assert.equal(stats.unknown,1);
+ assert.throws(()=>createData({client:'Тест',items:'Сумка | Чёрный | M | 1 | 2000',paid:'3000'},'id','2026-12-13T10:00:00Z'));
+});
