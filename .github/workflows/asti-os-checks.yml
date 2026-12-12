@@ -1,0 +1,25 @@
+name: ASTI OS checks
+on:
+  push:
+    branches: [asti-os-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node version
+        run: node --version
+      - name: Validate syntax
+        run: |
+          node --check js/asti-os-stock.js
+          node --check js/asti-os-finance.js
+          node --check js/common.js
+          node --check scripts/asti-os-monitor.cjs
+      - name: Run offline tests
+        run: node --test scripts/asti-os-monitor.test.cjs scripts/asti-os-ui.test.cjs
