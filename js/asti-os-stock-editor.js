@@ -97,14 +97,25 @@ async function uploadProductPhoto(file,session){
  return 'https://vmxpylqftsjyzlavoqfj.supabase.co/storage/v1/object/public/products/'+key;
 }
 function galleryEditor(raw,host,submit=null){
- const root=el('div',undefined,'allocation-group'),picker=el('input');picker.type='file';picker.accept='image/*';picker.multiple=true;
- const label=el('label','Фото из галереи телефона (до 15)');label.append(picker);
- const list=el('div',undefined,'quick-chips'),msg=el('p','','hint');root.append(label,list,msg);host.append(root);
- let uploading=false;
+ const root=el('div'),picker=el('input');picker.type='file';picker.accept='image/*';picker.multiple=true;picker.hidden=true;
+ const upload=el('button','Загрузить фото');upload.type='button';upload.onclick=()=>picker.click();
+ const list=el('div'),msg=el('p','','hint');list.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';root.append(picker,upload,list,msg);host.append(root);
+ raw.required=false;raw.parentNode.hidden=true;
+ let uploading=false,drag=null;
  function draw(){
-  list.replaceChildren();let urls;try{urls=photoUrls(raw.value,false)}catch{return}
-  urls.forEach((url,i)=>{const item=el('div',undefined,'allocation-group'),img=el('img');img.src=url;img.alt='Фото '+(i+1);img.width=80;img.height=80;img.loading='lazy';img.style.objectFit='cover';item.append(img,el('small',i===0?'Главная':'Фото '+(i+1)));
-   for(const [label,fn] of [['Главная',()=>{urls.unshift(...urls.splice(i,1))}],['Убрать',()=>{urls.splice(i,1)}]]){const b=el('button',label,'quick-chip');b.type='button';b.disabled=uploading;b.onclick=()=>{fn();raw.value=urls.join('\n');raw.dispatchEvent(new Event('input'));draw()};item.append(b)}list.append(item)});
+  upload.disabled=uploading;list.replaceChildren();let urls;try{urls=photoUrls(raw.value,false)}catch{msg.textContent='Проверьте ссылки на фото.';return}
+  function commit(){raw.value=urls.join('\n');raw.dispatchEvent(new Event('input'))}
+  function move(i,j){if(uploading||i===j||j<0||j>=urls.length)return;urls.splice(j,0,...urls.splice(i,1));commit()}
+  urls.forEach((url,i)=>{
+   const item=el('div'),img=el('img'),handle=el('button',i===0?'Главное · ↕':String(i+1)+' · ↕'),remove=el('button','×');
+   item.dataset.photoIndex=String(i);item.style.cssText='position:relative;width:96px;min-width:0';img.src=url;img.alt='Фото '+(i+1);img.width=96;img.height=96;img.loading='lazy';img.draggable=false;img.style.cssText='display:block;object-fit:cover;border-radius:8px';
+   handle.type=remove.type='button';handle.disabled=remove.disabled=uploading;handle.style.cssText='width:100%;padding:5px 2px;font-size:12px;touch-action:none;cursor:grab';handle.setAttribute('aria-label','Переместить фото '+(i+1)+'; стрелки влево и вправо');
+   remove.style.cssText='position:absolute;top:3px;right:3px;padding:2px 8px;min-height:28px';remove.setAttribute('aria-label','Удалить фото '+(i+1));remove.onclick=()=>{urls.splice(i,1);commit()};
+   handle.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();const j=i+(e.key==='ArrowLeft'?-1:1);move(i,j);list.children[j]?.querySelector('button')?.focus()}});
+   handle.addEventListener('pointerdown',e=>{if(uploading||e.button!==0)return;drag={i,id:e.pointerId};handle.setPointerCapture(e.pointerId);item.style.opacity='.55'});
+   handle.addEventListener('pointerup',e=>{if(drag?.id!==e.pointerId)return;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-photo-index]');drag=null;item.style.opacity='';if(target&&list.contains(target))move(i,Number(target.dataset.photoIndex))});
+   handle.addEventListener('pointercancel',()=>{drag=null;item.style.opacity=''});item.append(img,handle,remove);list.append(item);
+  });
  }
  raw.addEventListener('input',draw);raw.form?.addEventListener('reset',()=>queueMicrotask(draw));
  picker.addEventListener('change',async()=>{
@@ -202,7 +213,7 @@ function newProduct(values,id){
 }
 let pendingProduct=null;
 function setupProductForm(){
- const form=$('#new-product-form');const cat=form.elements.category;form.elements.publish.required=false;form.elements.publish.checked=true;form.elements.images.required=false;const galleryHost=el('div',undefined,'wide');form.elements.images.parentNode.after(galleryHost);const gallery=galleryEditor(form.elements.images,galleryHost,form.elements.submit);
+ const form=$('#new-product-form');const cat=form.elements.category;form.elements.publish.required=false;form.elements.publish.checked=true;form.elements.images.required=false;const galleryHost=el('div',undefined,'wide');form.prepend(galleryHost);const gallery=galleryEditor(form.elements.images,galleryHost,form.elements.submit);
  for(const [key,name] of Object.entries(CATEGORY_NAMES)){const o=el('option',name);o.value=key;cat.append(o)}
  const raw=form.elements.variants,editorRoot=el('div',undefined,'quick-variants');
  raw.parentNode.after(editorRoot);editorRoot.classList.add('wide');
