@@ -156,7 +156,7 @@ main:has(#workspace:not([hidden]))>#status{position:absolute;width:1px;height:1p
 # On mobile keep the existing refresh/logout controls in reach using the header.
 # Do not move the real buttons into the sidebar; use responsive placement via CSS.
 # The dashboard code moves them, so expose them in a mobile top strip instead.
-s=s.replace("if(actions)side.append(actions);","if(actions){const mobile=el('div','asti-mobile-actions');dash.before(mobile);const media=matchMedia('(max-width:850px)');const place=()=>{(media.matches?mobile:side).append(actions)};media.addEventListener('change',place);place()}")
+s=s.replace("if(actions)side.append(actions);","if(actions){const mobile=el('div','asti-mobile-actions');overview.before(mobile);const media=matchMedia('(max-width:850px)');const place=()=>{(media.matches?mobile:side).append(actions)};media.addEventListener('change',place);place()}")
 css+="\n.asti-mobile-actions{display:none}@media(max-width:850px){.asti-mobile-actions{display:flex;justify-content:flex-end;margin-bottom:8px}.asti-mobile-actions button{font-size:11px;padding:6px 9px}}\n"
 # Fix desktop sticky position: inset shorthand must precede top.
 css=css.replace("top:12px!important;inset:auto!important","inset:auto!important;top:12px!important")
