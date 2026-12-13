@@ -104,7 +104,7 @@ function galleryEditor(raw,host,submit=null){
  function draw(){
   list.replaceChildren();let urls;try{urls=photoUrls(raw.value,false)}catch{return}
   urls.forEach((url,i)=>{const item=el('div',undefined,'allocation-group'),img=el('img');img.src=url;img.alt='Фото '+(i+1);img.width=80;img.height=80;img.loading='lazy';img.style.objectFit='cover';item.append(img,el('small',i===0?'Главная':'Фото '+(i+1)));
-   for(const [label,fn] of [['Главная',()=>{urls.unshift(...urls.splice(i,1))}],['Убрать',()=>{urls.splice(i,1)}]]){const b=el('button',label,'quick-chip');b.type='button';b.disabled=uploading;b.onclick=()=>{fn();raw.value=urls.join('\n');draw()};item.append(b)}list.append(item)});
+   for(const [label,fn] of [['Главная',()=>{urls.unshift(...urls.splice(i,1))}],['Убрать',()=>{urls.splice(i,1)}]]){const b=el('button',label,'quick-chip');b.type='button';b.disabled=uploading;b.onclick=()=>{fn();raw.value=urls.join('\n');raw.dispatchEvent(new Event('input'));draw()};item.append(b)}list.append(item)});
  }
  raw.addEventListener('input',draw);raw.form?.addEventListener('reset',()=>queueMicrotask(draw));
  picker.addEventListener('change',async()=>{
@@ -113,10 +113,34 @@ function galleryEditor(raw,host,submit=null){
   const files=[...picker.files];if(!files.length)return;
   if(urls.length+files.length>15){msg.textContent='Максимум 15 фото.';picker.value='';return}
   uploading=true;picker.disabled=true;raw.disabled=true;if(submit)submit.disabled=true;draw();
-  try{for(const file of files){if(version!==ticket||!canEdit)throw Error('session');msg.textContent='Загрузка '+(urls.length+1)+'…';const url=await uploadProductPhoto(file,session);if(version!==ticket)throw Error('session');urls.push(url);raw.value=urls.join('\n');draw()}msg.textContent='Фото загружены. Сохраните карточку.'}
+  try{for(const file of files){if(version!==ticket||!canEdit)throw Error('session');msg.textContent='Загрузка '+(urls.length+1)+'…';const url=await uploadProductPhoto(file,session);if(version!==ticket)throw Error('session');urls.push(url);raw.value=urls.join('\n');raw.dispatchEvent(new Event('input'));draw()}msg.textContent='Фото загружены. Сохраните карточку.'}
   catch{msg.textContent='Не все фото загрузились. Попробуйте JPG/PNG или повторите загрузку.'}
   finally{uploading=false;picker.disabled=false;raw.disabled=false;if(submit)submit.disabled=busy||!canEdit;picker.value='';draw()}
  });draw();return {get uploading(){return uploading},draw};
+}
+function colorPhotoPicker(host,initial=[],globalPhotos,names){
+ const root=el('details',undefined,'inventory-details'),title=el('summary','Фотографии по цветам'),body=el('div'),choices=new Map();
+ root.append(title,body);host.append(root);
+ for(const color of initial){const urls=Array.isArray(color.images)&&color.images.length?color.images:color.image?[color.image]:[];choices.set(String(color.name||'').trim().toLocaleLowerCase('ru'),[...urls])}
+ function render(){
+  body.replaceChildren();let all=[];try{all=photoUrls(globalPhotos.value,false)}catch{}
+  const colors=[...new Set(names().map(n=>String(n||'').trim()).filter(Boolean))];
+  if(!colors.length){body.append(el('p','Сначала укажите цвета товара.','hint'));return}
+  for(const name of colors){
+   const key=name.toLocaleLowerCase('ru'),selected=choices.get(key)||[],box=el('div',undefined,'allocation-group');box.append(el('strong',name));
+   const urls=[...new Set([...all,...selected])];
+   if(!urls.length)box.append(el('p','Загрузите фотографии в общую галерею.','hint'));
+   for(const url of urls){
+    const row=el('label'),check=el('input');check.type='checkbox';check.checked=selected.includes(url);
+    const img=el('img');img.src=url;img.alt='Фото';img.width=64;img.height=64;img.style.objectFit='cover';
+    check.onchange=()=>{const old=choices.get(key)||[];choices.set(key,check.checked?[...new Set([...old,url])]:old.filter(x=>x!==url))};
+    row.append(check,img);box.append(row)
+   }
+   body.append(box)
+  }
+ }
+ globalPhotos.addEventListener('input',render);root.addEventListener('toggle',()=>{if(root.open)render()});render();
+ return {render,apply(colors){return colors.map(color=>{const key=String(color.name||'').trim().toLocaleLowerCase('ru');if(!choices.has(key))return color;const urls=photoUrls((choices.get(key)||[]).join('\n'),false);const result={...color};if(urls.length){result.images=urls;result.image=urls[0]}else{delete result.images;delete result.image}return result})},reset(){choices.clear();render()}};
 }
 function editor(p){
  const d=el('details',undefined,'inventory-details'),sum=el('summary','Изменить карточку'),body=el('div');
@@ -126,9 +150,9 @@ function editor(p){
  const photosLabel=el('label','Ссылки на фото (по одной на строку)'),photos=el('textarea');photos.value=(p.images||[]).join('\n');photosLabel.append(photos);body.append(photosLabel);
  const publishLabel=el('label','Показывать на ASTI Shop'),publish=el('input');publish.type='checkbox';publish.checked=p.is_published!==false;publishLabel.prepend(publish);body.append(publishLabel);
  const note=el('p','','hint');let gallery;const submit=action('Сохранить карточку',()=>{
-  try{const patch=detailsPatch({name:name.value,price:retail.value,old_price:old.value,source_price_cny:source.value});if(gallery.uploading)throw Error('upload');if(cat.value&&cat.value!==p.category)patch.category=cat.value;patch.description=desc.value.trim();patch.images=photoUrls(photos.value,publish.checked);patch.is_published=publish.checked;save(p,()=>patch)}
+  try{const patch=detailsPatch({name:name.value,price:retail.value,old_price:old.value,source_price_cny:source.value});if(gallery.uploading)throw Error('upload');if(desc.value.trim().length>3000)throw Error('description');if(cat.value&&cat.value!==p.category)patch.category=cat.value;patch.description=desc.value.trim();patch.images=photoUrls(photos.value,publish.checked);patch.is_published=publish.checked;patch.colors=colorPhotos.apply(p.colors||[]);save(p,()=>patch)}
   catch(e){note.textContent='Проверьте название и цены. Рубли — целые числа, юани — до двух знаков после запятой.'}
- },true);gallery=galleryEditor(photos,body,submit);body.append(submit,note);
+ },true);gallery=galleryEditor(photos,body,submit);const colorPhotos=colorPhotoPicker(body,p.colors||[],photos,()=> (p.colors||[]).map(c=>c.name));body.append(submit,note);
  d.append(sum,body);return d;
 }
 function allocationEditor(p){
@@ -184,7 +208,8 @@ function setupProductForm(){
  raw.parentNode.after(editorRoot);editorRoot.classList.add('wide');
  raw.parentNode.hidden=true;raw.required=false;
  let entries=[];
- function syncVariants(){raw.value=entries.map(e=>[e.color.value.trim(),e.size.value.trim(),e.qty.value.trim()].join(' | ')).join('\n')}
+ let colorPhotos=null;
+ function syncVariants(){raw.value=entries.map(e=>[e.color.value.trim(),e.size.value.trim(),e.qty.value.trim()].join(' | ')).join('\n');colorPhotos?.render()}
  function addVariant(color='',size='',qty='1'){
   const box=el('div',undefined,'allocation-group'),c=field(box,'Цвет',color),sz=field(box,'Размер',size),n=field(box,'Количество',qty,'number');n.min='0';n.step='1';
   const chips=el('div',undefined,'quick-chips');
@@ -200,15 +225,15 @@ function setupProductForm(){
   for(const input of [c,sz,n])input.addEventListener('input',syncVariants);
   editorRoot.insertBefore(box,add);syncVariants();
  }
- const add=el('button','+ Другой цвет / размер','quick-chip');add.type='button';add.onclick=()=>addVariant(entries.at(-1)?.color.value||'');editorRoot.append(el('small','Цвета, размеры и количество'),add);
+ const add=el('button','+ Другой цвет / размер','quick-chip');add.type='button';add.onclick=()=>addVariant(entries.at(-1)?.color.value||'');editorRoot.append(el('small','Цвета, размеры и количество'),add);colorPhotos=colorPhotoPicker(editorRoot,[],form.elements.images,()=>entries.map(e=>e.color.value));
  function resetVariants(){for(const e of entries)e.box.remove();entries=[];addVariant()}
- form.addEventListener('reset',()=>queueMicrotask(()=>{resetVariants();form.elements.publish.checked=true;gallery.draw()}));resetVariants();
+ form.addEventListener('reset',()=>queueMicrotask(()=>{resetVariants();form.elements.publish.checked=true;gallery.draw();colorPhotos.reset()}));resetVariants();
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!canEdit||busy||!api||pendingSale||gallery.uploading)return;
   const fields=form.elements,msg=$('#new-product-status');let payload;
   try{
    const values={};for(const k of ['name','category','description','price','old_price','source_price_cny','images','variants'])values[k]=fields[k].value;values.publish=fields.publish.checked;
-   payload=newProduct(values,pendingProduct?.id||crypto.randomUUID());
+   payload=newProduct(values,pendingProduct?.id||crypto.randomUUID());payload.colors=colorPhotos.apply(payload.colors);
    if(pendingProduct&&JSON.stringify(payload)!==JSON.stringify(pendingProduct))throw Error('pending');
   }catch{msg.textContent='Проверьте все поля, ссылки на фото и варианты. При повторе неподтверждённой отправки не меняйте данные.';return}
   pendingProduct=payload;const ticket=version,session=api;busy=true;fields.submit.disabled=true;msg.textContent='Добавляем товар…';
