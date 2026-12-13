@@ -59,8 +59,9 @@ async function request(path,method='GET',body,auth=token,extra={}){
  if(auth&&auth===token&&refreshToken&&!path.startsWith('/auth/')){await ensureSession();if(!token)throw Error('session');auth=token}
  const headers={apikey:cfg.SUPABASE_ANON_KEY,...extra};
  if(auth)headers.Authorization='Bearer '+auth;
- if(body!==undefined)headers['Content-Type']='application/json';
- const res=await fetch(origin+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error'});
+ const binary=typeof Blob!=='undefined'&&body instanceof Blob&&method==='POST'&&/^\/storage\/v1\/object\/products\/[a-zA-Z0-9._-]+$/.test(path);
+ if(body!==undefined)headers['Content-Type']=binary?body.type:'application/json';
+ const res=await fetch(origin+path,{method,headers,body:body===undefined?undefined:binary?body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error'});
  if(!res.ok){const e=Error('request');e.status=res.status;if(path.startsWith('/auth/')){try{const data=await res.json();e.code=typeof data.error_code==='string'?data.error_code:undefined}catch{}}throw e}
  return res;
 }
