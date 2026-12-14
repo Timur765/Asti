@@ -180,7 +180,7 @@
   }
 
   /* ───── Drawer: корзина → оформление → готово ───── */
-  let drawerOpen = false, view = 'cart', lastOrderText = '', doneNumber = '';
+  let drawerOpen = false, view = 'cart', lastOrderText = '', doneNumber = '', doneTelegramNotified = null;
   function openDrawer(v) {
     view = v || 'cart';
     drawerOpen = true;
@@ -257,7 +257,7 @@
         <button class="btn btn--block" id="coSend">Отправить заявку</button>`;
     } else if (view === 'done') {
       title.textContent = 'Заказ отправлен';
-      body.innerHTML = `<div class="msg"><b>Спасибо!</b><p>Заказ №${esc(doneNumber)} отправлен в Telegram магазина. Мы свяжемся с вами для подтверждения.</p><button class="btn btn--line" data-close>Продолжить покупки</button></div>`;
+      body.innerHTML = `<div class="msg"><b>Спасибо!</b><p>Заказ №${esc(doneNumber)} принят. ${doneTelegramNotified === false ? 'Уведомление в Telegram пока не доставлено. Заказ сохранён; при необходимости свяжитесь с менеджером и сообщите номер заказа. Повторно оформлять заказ не нужно.' : 'Менеджер свяжется с вами для подтверждения.'}</p><button class="btn btn--line" data-close>Продолжить покупки</button></div>`;
       ft.innerHTML = ''; ft.style.display = 'none';
     } else if (view === 'fail') {
       title.textContent = 'Заказ';
@@ -291,7 +291,7 @@
         body: JSON.stringify({ items: c.map(({ id, size, color, qty }) => ({ id, size, color, qty })), customer: f, consent: true, website: fd.website || '' }),
       });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j.ok) { doneNumber = j.number; cartSet([]); view = 'done'; renderDrawer(); return; }
+      if (r.ok && j.ok) { doneNumber = j.number; doneTelegramNotified = j.telegramNotified === false ? false : null; cartSet([]); view = 'done'; renderDrawer(); return; }
       if (r.status === 409 || r.status === 400) {
         btn.disabled = false; btn.textContent = 'Отправить заявку';
         const m = { out_of_stock: `«${j.name || 'Товар'}» закончился.`, not_enough_stock: `Для «${j.name || 'товара'}» доступно только ${j.stock} шт.`, product_unavailable: 'Один из товаров больше недоступен.', size_required: `Выберите размер для «${j.name || 'товара'}».`, color_required: 'Проверьте цвет товара.', consent_required: 'Подтвердите согласие.', order_too_large: 'Разделите заказ на несколько заявок.', invalid_item: 'Проверьте количество товаров.' };

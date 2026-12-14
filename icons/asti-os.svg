@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3c3b39"/><stop offset=".28" stop-color="#080808"/><stop offset=".65" stop-color="#101010"/><stop offset="1" stop-color="#302d29"/></linearGradient>
+<linearGradient id="shine" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#ffffff" stop-opacity=".26"/><stop offset=".4" stop-color="#ffffff" stop-opacity=".02"/><stop offset="1" stop-color="#bfb3a1" stop-opacity=".12"/></linearGradient>
+<clipPath id="clip"><rect x="3" y="3" width="122" height="122" rx="29"/></clipPath>
+</defs>
+<rect x="3" y="3" width="122" height="122" rx="29" fill="url(#bg)" stroke="#4b4842" stroke-width="1.5"/>
+<g clip-path="url(#clip)">
+<path d="M-15 19 Q43 0 95 19 L143 -9 V-20 H-15Z M-10 88 Q40 89 139 143 L139 125 Q52 80 -10 83Z" fill="url(#shine)"/>
+<path d="M64 17 76 34 64 43 52 34Z" fill="none" stroke="#ded5c3" stroke-width="2.5"/><path d="m64 23 5 12-5-3-5 3Z" fill="#f3eadb"/>
+<text x="64" y="78" text-anchor="middle" font-family="Georgia,Times New Roman,serif" font-size="32" font-weight="600" letter-spacing="3.1" fill="#f4eee3">ASTI</text>
+<text x="64" y="96" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" letter-spacing="5" fill="#bcb3a4">OS</text>
+</g></svg>
