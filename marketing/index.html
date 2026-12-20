@@ -1,0 +1,15 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASTI OS · Reels</title>
+<style>
+*{box-sizing:border-box}body{background:#101112;color:#f5f4ed;margin:36px auto;padding:0 18px;max-width:980px;font:16px/1.5 system-ui;color-scheme:dark}small{letter-spacing:3px;color:#c3b59b}h1{font-size:38px;letter-spacing:-1.6px;margin:10px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:24px}form,article{background:#1b1c1e;padding:20px;border-radius:20px;border:1px solid #323337;margin-bottom:12px;min-width:0}section{min-width:0}input,textarea,button{background:#121315;color:inherit;font:inherit;border:1px solid #393a3d;border-radius:10px;padding:12px;width:100%;margin:6px 0 16px}button{background:#e5d7bd;color:#141414;font-weight:600;cursor:pointer;margin-bottom:0}p,label{color:#bdbfc4;font-size:14px}article p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#dfcfad}h2{font-size:20px;margin-top:0}#error{color:#ffa299}@media(max-width:680px){main{display:block}}
+</style>
+<small>ASTI OS　 /　 INSTAGRAM</small><h1>План Reels</h1>
+<p id="status">Проверяем настройки…</p><p id="error" role="alert"></p>
+<main><form><h2>Новый ролик</h2>
+<label>Прямая ссылка на видео MP4<input name="video" type="url" required pattern="https://.+" placeholder="https://…"></label>
+<label>Подпись<textarea name="caption" rows="4" required maxlength="2200" placeholder="Что покажем в этом образе?"></textarea></label>
+<label>Дата и время по Москве<input name="due" type="datetime-local" required></label>
+<div style="display:flex;gap:8px"><button type="button" data-slot="13">Ближайшие 13:00</button><button type="button" data-slot="20">Ближайшие 20:00</button></div>
+<button>Сохранить черновик</button><p>Для публикации Meta должна иметь доступ к видео по ссылке. Черновики не публикуются автоматически.</p></form>
+<section><h2>Расписание</h2><div id="list"></div></section></main>
+<script src="app.js"></script></html>
