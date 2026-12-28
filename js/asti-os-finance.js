@@ -461,7 +461,7 @@ async function load(ticket){
  if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,async rows=>{
    if(token&&ticket===seq){
     renderPreorders(rows);
-    if(preorderFinanceSync==='ready'){
+    if(['ready','incomplete','rpc-error'].includes(preorderFinanceSync)){
      try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response');preorderFinanceSync='ready'}
      catch(e){preorderFinanceSync=e.status===404?'incomplete':'rpc-error'}
     }
