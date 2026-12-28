@@ -304,7 +304,7 @@ test('cash and profit breakdowns do not subtract procurement twice',()=>{
 test('preorder payments affect cash, but issued orders affect revenue and profit',()=>{
  const source=read('js/asti-os-finance.js'),start=source.indexOf('function ledgerTotals('),end=source.indexOf('function rub(',start);
  assert.ok(start>=0&&end>start);
- const totals=vm.runInNewContext(source.slice(start,end)+'\\n ledgerTotals');
+ const totals=vm.runInNewContext(source.slice(start,end)+'\n ledgerTotals');
  const paid=totals([{kind:'preorder_receipt',amount_minor:500000}]);
  assert.equal(paid.cash,500000n);assert.equal(paid.revenue,0n);assert.equal(paid.net,0n);
  const issued=totals([{kind:'preorder_receipt',amount_minor:500000},{kind:'preorder_sale',amount_minor:500000},{kind:'cogs',amount_minor:200000}]);
