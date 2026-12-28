@@ -42,8 +42,8 @@ function refresh(){
 }
 for(const button of document.querySelectorAll('[data-silver-days]'))button.addEventListener('click',()=>{days=Number(button.dataset.silverDays);for(const b of document.querySelectorAll('[data-silver-days]'))b.setAttribute('aria-pressed',String(b===button));refresh()});
 $('#silver-open-stock').addEventListener('click',()=>$('#open-stock').click());
-$('#silver-nav-sale').addEventListener('click',()=>$('#quick-sale').click());
-$('#silver-nav-purchase').addEventListener('click',()=>$('#quick-purchase').click());
+$('#silver-nav-sale')?.addEventListener('click',()=>$('#quick-sale').click());
+$('#silver-nav-purchase')?.addEventListener('click',()=>$('#quick-purchase').click());
 const observer=new MutationObserver(refresh);
 for(const id of ['#stock-metrics','#ledger-metrics','#stock-status'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
 for(const id of ['#workspace','#ledger-form'])observer.observe($(id),{attributes:true,attributeFilter:['hidden']});
