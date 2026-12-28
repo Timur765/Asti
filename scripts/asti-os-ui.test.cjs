@@ -430,7 +430,8 @@ test('dashboard exposes separate cash, revenue, profit, partner investment and a
  assert.match(workspace, /\['contributions',13\]/);
  assert.match(workspace, /dashboardSnapshot/);
  assert.match(workspace, /#preorder-cards/);
- assert.match(workspace, /Известно: /);\n assert.match(workspace, /Не удалось рассчитать остаток/);
+ assert.match(workspace, /Известно: /);
+ assert.match(workspace, /Не удалось рассчитать остаток/);
  assert.match(workspace, /preorder\.unknown\?'Известно: '/);
  assert.match(preorders, /function dashboardSnapshot\(\)\{return request\?\{\.\.\.summarize\(rows\)\}:null\}/);
  assert.match(finance, /Вложения всего за вычетом возвратов/);
@@ -445,6 +446,7 @@ test('preorder sync migration reconciles only active orders and dashboard warns 
  assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);
  assert.match(finance,/asti_os_reconcile_active_preorders/);
  assert.match(finance,/preorderFinanceSync==='ready'/);
- assert.match(finance,/rpc-error/);\n assert.match(finance,/preorderFinanceSync='ready'/);
+ assert.match(finance,/rpc-error/);
+ assert.match(finance,/preorderFinanceSync='ready'/);
  assert.match(workspace,/Синхронизация предзаказов не установлена/);
 });
