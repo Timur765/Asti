@@ -459,6 +459,7 @@ test('overview explains the meaning and limits of each financial KPI',()=>{
  const html=read('asti-os-silver.html');
  assert.match(html,/id="overview-cash"/);
  assert.match(html,/class="card overview-explain"/);
+ assert.ok(html.indexOf('class="card overview-explain"')>html.indexOf('</section></div>',html.indexOf('id="overview-contributions"')));
  assert.match(html,/а не баланс банковской карты/);
  assert.match(html,/Предоплаты до выдачи сюда не входят/);
  assert.match(html,/Это не прибыль/);
