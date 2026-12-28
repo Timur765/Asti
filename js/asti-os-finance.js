@@ -337,7 +337,7 @@ async function supplyStep(r,stage,extra,box,mode='existing'){
  finally{if(ticket===seq){supplyBusy=false;if(supplyReady){const message=status.textContent;renderSupplies();status.textContent=message}}}
 }
 async function checkPreorderFinanceSync(ticket){
- try{await request('/rest/v1/asti_os_preorder_finance_events?select=event_key&limit=1');if(ticket===seq&&preorderFinanceSync!=='incomplete')preorderFinanceSync='ready'}
+ try{await request('/rest/v1/asti_os_preorder_finance_events?select=event_key&limit=1');if(ticket===seq&&!['incomplete','rpc-error'].includes(preorderFinanceSync))preorderFinanceSync='ready'}
  catch(e){if(ticket===seq)preorderFinanceSync=e.status===404?'missing':'unknown'}
 }
 async function loadLedger(ticket){
@@ -463,7 +463,7 @@ async function load(ticket){
     renderPreorders(rows);
     if(preorderFinanceSync==='ready'){
      try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response')}
-     catch(e){preorderFinanceSync=e.status===404?'incomplete':'unknown'}
+     catch(e){preorderFinanceSync=e.status===404?'incomplete':'rpc-error'}
     }
     await loadLedger(ticket)
    }
