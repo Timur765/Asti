@@ -127,6 +127,7 @@ function summarize(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
  return {active:active.length,transit:active.filter(r=>stage(r.data)==='transit').length,debt:active.reduce((a,r)=>a+(balance(r.data)??0),0),unknown:active.filter(r=>balance(r.data)===null).length,paid:active.reduce((a,r)=>a+(paid(r.data)??0),0),paidUnknown:active.filter(r=>paid(r.data)===null).length,owing:active.filter(r=>balance(r.data)>0).length};
 }
+function dashboardSnapshot(){return request?{...summarize(rows)}:null}
 function financeForecast(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
  const stats=summarize(list);
@@ -335,5 +336,5 @@ function setup(){
  });
 }
 if($('#preorder-form')?.elements)setup();
-window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc,financeForecast};
+window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc,financeForecast,dashboardSnapshot};
 })();
