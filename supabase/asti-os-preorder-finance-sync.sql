@@ -175,3 +175,83 @@ drop trigger if exists asti_os_preorder_finance_sync on public.fin_docs;
 create trigger asti_os_preorder_finance_sync
 after insert or update of data on public.fin_docs
 for each row execute function public.asti_os_sync_preorder_finance();
+
+
+-- Reconcile previously recorded payments for active ASTI OS preorders.
+-- Closed and cancelled historical orders are intentionally excluded.
+create or replace function public.asti_os_reconcile_active_preorders()
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+ r record;
+ raw_paid text;
+ paid bigint;
+ receipt_total bigint;
+ delta bigint;
+ entry_id uuid;
+ event_key text;
+ order_label text;
+ inserted_count integer := 0;
+begin
+ if auth.uid() is null or not public.is_admin() or not public.is_fin_member() then
+  raise exception 'not_authorized' using errcode='42501';
+ end if;
+
+ for r in
+  select id,data
+  from public.fin_docs
+  where col='preorders'
+   and data->>'source'='asti-os'
+   and coalesce(data->>'status','') not in ('closed','cancelled')
+   and coalesce(data->'asti_os'->>'stage','') not in ('closed','cancelled')
+  order by id
+  for update
+ loop
+  raw_paid:=nullif(r.data->'asti_os'->>'paid_minor','');
+  if raw_paid is null then
+   paid:=0;
+  elsif raw_paid !~ '^[0-9]+$' then
+   raise exception 'invalid_preorder_payment' using errcode='22023';
+  else
+   paid:=raw_paid::bigint;
+  end if;
+  if paid<0 or paid>100000000000 then
+   raise exception 'invalid_preorder_payment' using errcode='22023';
+  end if;
+  if paid=0 then continue; end if;
+
+  select coalesce(sum(amount_minor),0) into receipt_total
+   from public.asti_os_preorder_finance_events
+   where order_id=r.id and event_type='receipt';
+
+  if receipt_total>paid then
+   raise exception 'preorder_receipt_total_conflict' using errcode='23514';
+  elsif receipt_total<paid then
+   delta:=paid-receipt_total;
+   event_key:=r.id||':receipt-reconcile:'||paid::text;
+   entry_id:=gen_random_uuid();
+
+   insert into public.asti_os_preorder_finance_events(event_key,order_id,event_type,amount_minor,ledger_id,created_by)
+   values(event_key,r.id,'receipt',delta,entry_id,auth.uid())
+   on conflict(event_key) do nothing
+   returning ledger_id into entry_id;
+
+   if entry_id is not null then
+    order_label:=left(coalesce(nullif(r.data->>'orderNumber',''),r.id),180);
+    insert into public.asti_os_ledger(id,day,kind,amount_minor,note,created_by)
+    values(entry_id,(now() at time zone 'Europe/Moscow')::date,'preorder_receipt',delta,
+     left('Предзаказ ASTI OS №'||order_label||' · синхронизация ранее полученной оплаты',300),auth.uid());
+    inserted_count:=inserted_count+1;
+   end if;
+  end if;
+ end loop;
+
+ return inserted_count;
+end;
+$$;
+
+revoke all on function public.asti_os_reconcile_active_preorders() from public, anon;
+grant execute on function public.asti_os_reconcile_active_preorders() to authenticated;
