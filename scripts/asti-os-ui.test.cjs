@@ -412,9 +412,9 @@ test('Silver dashboard uses recorded sales and purchases without invented activi
 });
 test('Silver navigation contains only the four working sections',()=>{
  const html=read('asti-os-silver.html');
- const nav=html.match(/<nav class="nav"[\\s\\S]*?<\\/nav>/)?.[0]||'';
+ const nav=html.match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0]||'';
  assert.deepEqual([...nav.matchAll(/<button[^>]+id="nav-([^"]+)"/g)].map(m=>m[1]),['overview','stock','preorders','finance']);
- assert.doesNotMatch(nav,/<span>Продажи<\\/span>|<span>Закупки<\\/span>/);
+ assert.doesNotMatch(nav,/<span>Продажи<\/span>|<span>Закупки<\/span>/);
 });
 test('Silver layout preserves all original functional element identifiers',()=>{
  const ids=s=>[...s.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
