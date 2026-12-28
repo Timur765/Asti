@@ -443,7 +443,9 @@ test('preorder sync migration reconciles only active orders and dashboard warns 
  assert.match(sql,/create or replace function public\.asti_os_reconcile_active_preorders/);
  assert.match(sql,/coalesce\(data->>'status',''\) not in \('closed','cancelled'\)/);
  assert.match(sql,/coalesce\(data->'asti_os'->>'stage',''\) not in \('closed','cancelled'\)/);
- assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);\n assert.doesNotMatch(sql,/public\.is_admin\(\)/);\n assert.match(sql,/public\.is_fin_member\(\)/);
+ assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);
+ assert.doesNotMatch(sql,/public\.is_admin\(\)/);
+ assert.match(sql,/public\.is_fin_member\(\)/);
  assert.match(finance,/asti_os_reconcile_active_preorders/);
  assert.match(finance,/preorderFinanceSync==='ready'/);
  assert.match(finance,/rpc-error/);
