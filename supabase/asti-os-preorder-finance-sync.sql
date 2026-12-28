@@ -27,11 +27,11 @@ drop policy if exists asti_os_preorder_finance_add on public.asti_os_preorder_fi
 
 create policy asti_os_preorder_finance_read
  on public.asti_os_preorder_finance_events for select to authenticated
- using ((select auth.uid()) is not null and (select public.is_admin()) and (select public.is_fin_member()));
+ using ((select auth.uid()) is not null and (select public.is_fin_member()));
 
 create policy asti_os_preorder_finance_add
  on public.asti_os_preorder_finance_events for insert to authenticated
- with check (created_by=(select auth.uid()) and (select public.is_admin()) and (select public.is_fin_member()));
+ with check (created_by=(select auth.uid()) and (select public.is_fin_member()));
 
 create or replace function public.asti_os_sync_preorder_finance()
 returns trigger
@@ -54,7 +54,7 @@ begin
   return new;
  end if;
 
- if auth.uid() is null or not public.is_admin() or not public.is_fin_member() then
+ if auth.uid() is null or not public.is_fin_member() then
   raise exception 'not_authorized' using errcode='42501';
  end if;
 
@@ -196,7 +196,7 @@ declare
  order_label text;
  inserted_count integer := 0;
 begin
- if auth.uid() is null or not public.is_admin() or not public.is_fin_member() then
+ if auth.uid() is null or not public.is_fin_member() then
   raise exception 'not_authorized' using errcode='42501';
  end if;
 
