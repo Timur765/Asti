@@ -422,3 +422,13 @@ test('Silver layout preserves all original functional element identifiers',()=>{
  assert.equal(silver.length,new Set(silver).size);for(const id of original)assert.ok(silver.includes(id),id);
  assert.ok(read('asti-os-silver.html').includes('js/asti-os-silver.js'));
 });
+
+
+test('dashboard exposes separate cash, revenue, profit, partner investment and active preorder debt',()=>{
+ const html=read('asti-os-silver.html'),workspace=read('js/asti-os-workspace.js'),preorders=read('js/asti-os-preorders.js'),finance=read('js/asti-os-finance.js');
+ for(const id of ['overview-cash','overview-sales','overview-profit','overview-contributions','overview-debt','overview-units','overview-cards','overview-low-count'])assert.ok(html.includes('id="'+id+'"'),id);
+ assert.match(workspace, /\['contributions',13\]/);
+ assert.match(workspace, /dashboardSnapshot/);
+ assert.match(preorders, /function dashboardSnapshot\(\)\{return request\?\{\.\.\.summarize\(rows\)\}:null\}/);
+ assert.match(finance, /Вложения всего за вычетом возвратов/);
+});
