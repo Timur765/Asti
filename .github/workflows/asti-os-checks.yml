@@ -20,6 +20,9 @@ jobs:
           node --check js/asti-os-stock.js
           node --check js/asti-os-finance.js
           node --check js/asti-os-preorders.js
+          node --check js/asti-os-workspace.js
+          node --check js/asti-os-silver.js
+          node --check js/asti-os-stock-editor.js
           node --check js/common.js
           node --check scripts/asti-os-monitor.cjs
       - name: Run offline tests
