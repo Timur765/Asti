@@ -85,16 +85,16 @@ async function loadStock(ticket){
 }
 $('#stock-search').addEventListener('input',()=>{if(token&&!$('#workspace').hidden&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderStock()});
 
-const kinds={contribution:'Вложение',repayment:'Возврат вложений',purchase:'Закупка',shipping:'Доставка закупки',sale:'Оплаченная продажа',cogs:'Себестоимость продаж',expense:'Прочий расход'};
+const kinds={contribution:'Вложение',repayment:'Возврат вложений',purchase:'Закупка',shipping:'Доставка закупки',sale:'Оплаченная продажа',preorder_receipt:'Оплата предзаказа',preorder_sale:'Выручка по выданному предзаказу',cogs:'Себестоимость продаж',expense:'Прочий расход'};
 const partners={timur:'Тимур',said:'Саид'};
 function ledgerTotals(rows){
- const t={contribution:0n,repayment:0n,purchase:0n,shipping:0n,sale:0n,cogs:0n,expense:0n,timur:0n,said:0n};
+ const t={contribution:0n,repayment:0n,purchase:0n,shipping:0n,sale:0n,preorder_receipt:0n,preorder_sale:0n,cogs:0n,expense:0n,timur:0n,said:0n};
  for(const r of rows){const a=BigInt(r.amount_minor);t[r.kind]+=a;if(r.kind==='contribution')t[r.partner]+=a;if(r.kind==='repayment')t[r.partner]-=a}
- return {...t,gross:t.sale-t.cogs,net:t.sale-t.cogs-t.expense,cash:t.contribution-t.repayment-t.purchase-t.shipping+t.sale-t.expense};
+ return {...t,revenue:t.sale+t.preorder_sale,gross:t.sale+t.preorder_sale-t.cogs,net:t.sale+t.preorder_sale-t.cogs-t.expense,cash:t.contribution-t.repayment-t.purchase-t.shipping+t.sale+t.preorder_receipt-t.expense};
 }
 function rub(n){const a=n<0n?-n:n;return (n<0n?'−':'')+new Intl.NumberFormat('ru-RU').format(a/100n)+','+String(a%100n).padStart(2,'0')+' ₽'}
 function moneyBreakdown(t){
- return {cash:t.cash,profit:t.net,cashLines:[['Вложения партнёров',t.contribution],['Получено от продаж',t.sale],['Возврат вложений',-t.repayment],['Оплата товара',-t.purchase],['Оплата доставки',-t.shipping],['Другие расходы',-t.expense]],profitLines:[['Выручка',t.sale],['Себестоимость проданных вещей',-t.cogs],['Другие расходы',-t.expense]]};
+ return {cash:t.cash,profit:t.net,cashLines:[['Вложения партнёров',t.contribution],['Получено от продаж со склада',t.sale],['Получено по предзаказам',t.preorder_receipt??0n],['Возврат вложений',-t.repayment],['Оплата товара',-t.purchase],['Оплата доставки',-t.shipping],['Другие расходы',-t.expense]],profitLines:[['Выручка по продажам',t.sale],['Выручка по выданным предзаказам',t.preorder_sale??0n],['Себестоимость проданных вещей',-t.cogs],['Другие расходы',-t.expense]]};
 }
 function renderMoneyGuide(t=null){
  const root=$('#money-guide-values'),status=$('#money-guide-status');
@@ -213,11 +213,11 @@ $('#buy-apply')?.addEventListener('click',()=>{
 function parseAmount(raw){const m=String(raw).trim().replace(',','.').match(/^(\d{1,10})(?:\.(\d{1,2}))?$/);if(!m)throw Error('amount');const a=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(!Number.isSafeInteger(a)||a<=0||a>100000000000)throw Error('amount');return a}
 function ledgerRender(){
  const t=ledgerTotals(ledger);$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();
- for(const [name,n] of [['Вложения Тимура за вычетом возврата',t.timur],['Вложения Саида за вычетом возврата',t.said],['Закупки',t.purchase],['Доставка',t.shipping],['Оплаченные продажи',t.sale],['Себестоимость продаж',t.cogs],['Валовая прибыль',t.gross],['Прочие расходы',t.expense],['Расчётная чистая прибыль',t.net],['Движение денег по журналу',t.cash]]){
+ for(const [name,n] of [['Вложения Тимура за вычетом возврата',t.timur],['Вложения Саида за вычетом возврата',t.said],['Закупки',t.purchase],['Доставка',t.shipping],['Оплаченные продажи со склада',t.sale],['Оплаты предзаказов',t.preorder_receipt],['Выручка по выданным предзаказам',t.preorder_sale],['Себестоимость продаж',t.cogs],['Валовая прибыль',t.gross],['Прочие расходы',t.expense],['Расчётная чистая прибыль',t.net],['Движение денег по журналу',t.cash]]){
  const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=rub(n);el.append(label,value);$('#ledger-metrics').append(el)}
  renderLedgerRows();renderMoneyGuide(t);
 }
-const ledgerGroups={all:Object.keys(kinds),sale:['sale','cogs'],purchase:['purchase','shipping'],expense:['expense'],partners:['contribution','repayment']};
+const ledgerGroups={all:Object.keys(kinds),sale:['sale','preorder_receipt','preorder_sale','cogs'],purchase:['purchase','shipping'],expense:['expense'],partners:['contribution','repayment']};
 function filterLedger(rows,tab,query,period,today){
  const valid=ledgerGroups[tab]||ledgerGroups.all,q=query.trim().toLocaleLowerCase('ru');
  const start=new Date(today+'T12:00:00Z');start.setUTCDate(start.getUTCDate()-6);const week=start.toISOString().slice(0,10);
@@ -385,14 +385,14 @@ function monthlyTotals(rows){const groups=new Map();for(const r of rows){const k
 function renderAnalytics(){
  clearAnalytics();const month=$('#report-month').value;const filtered=ledger.filter(r=>r.day.startsWith(month));const t=ledgerTotals(filtered);
  $('#report-status').textContent=filtered.length?'Операций за выбранный месяц: '+filtered.length:'За выбранный месяц нет записей. Это не означает отсутствие продаж.';
- for(const [name,n] of [['Выручка',rub(t.sale)],['Валовая прибыль',rub(t.gross)],['Расчётная чистая прибыль',rub(t.net)],['Чистая маржа',margin(t.net,t.sale)],['Движение денег',rub(t.cash)]]){
+ for(const [name,n] of [['Выручка',rub(t.revenue)],['Валовая прибыль',rub(t.gross)],['Расчётная чистая прибыль',rub(t.net)],['Чистая маржа',margin(t.net,t.revenue)],['Движение денег',rub(t.cash)]]){
  const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=n;el.append(label,value);$('#report-metrics').append(el)}
- for(const m of monthlyTotals(ledger))addRow($('#month-rows'),[m.month,rub(m.sale),rub(m.gross),rub(m.net),margin(m.net,m.sale)]);
+ for(const m of monthlyTotals(ledger))addRow($('#month-rows'),[m.month,rub(m.revenue),rub(m.gross),rub(m.net),margin(m.net,m.revenue)]);
  renderDaily();
 }
 function renderDaily(){
  const day=$('#report-day').value;const rows=ledger.filter(r=>r.day===day),t=ledgerTotals(rows);
- const lines=['ASTI — отчёт за '+day,'Операций в журнале: '+rows.length,'Оплаченные продажи: '+rub(t.sale),'Себестоимость продаж: '+rub(t.cogs),'Прочие расходы: '+rub(t.expense),'Расчётная чистая прибыль: '+rub(t.net),'Закупки: '+rub(t.purchase),'Доставка закупок: '+rub(t.shipping),'Движение денег: '+rub(t.cash)];
+ const lines=['ASTI — отчёт за '+day,'Операций в журнале: '+rows.length,'Продажи со склада: '+rub(t.sale),'Оплаты по предзаказам: '+rub(t.preorder_receipt),'Выручка по выданным предзаказам: '+rub(t.preorder_sale),'Себестоимость продаж: '+rub(t.cogs),'Прочие расходы: '+rub(t.expense),'Расчётная чистая прибыль: '+rub(t.net),'Закупки: '+rub(t.purchase),'Доставка закупок: '+rub(t.shipping),'Движение денег: '+rub(t.cash)];
  if(!rows.length)lines.push('За эту дату записей нет; фактические показатели неизвестны.');
  if($('#stock-status').textContent==='Актуальные опубликованные остатки')lines.push('Склад на момент загрузки: '+stock.length+' карточек / '+stock.reduce((a,r)=>a+r.stock,0)+' шт.','Низкий остаток (1–2 шт.): '+stock.filter(r=>r.stock<=2).length+' карточек');
  else lines.push('Склад: данные недоступны.');
