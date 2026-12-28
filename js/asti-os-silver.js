@@ -33,7 +33,7 @@ function refresh(){
  const rows=d?.ledger??null;
  const sum=k=>rows?.reduce((a,r)=>a+(r.kind===k?r.amount_minor:0),0)/100;
  $('#silver-purchase').textContent=rows?.length?money(sum('purchase')):'—';
- $('#silver-gross').textContent=rows?.length?money(sum('sale')-sum('cogs')):'—';
+ $('#silver-gross').textContent=rows?.length?money(sum('sale')+sum('preorder_sale')-sum('cogs')):'—';
  drawChart(rows);
  const root=$('#silver-stock-rows');root.replaceChildren();
  if(!d?.stock){const tr=node('tr'),td=node('td','Склад недоступен');td.colSpan=3;tr.append(td);root.append(tr);return}
