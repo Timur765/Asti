@@ -1,7 +1,7 @@
 name: ASTI OS checks
 on:
   push:
-    branches: [asti-os-preview, asti-os-finance-sync]
+    branches: [asti-os-preview, asti-os-finance-sync, asti-os-usability]
   workflow_dispatch:
 permissions:
   contents: read
