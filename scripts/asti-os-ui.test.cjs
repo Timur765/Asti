@@ -198,7 +198,7 @@ test('preorders calculate item totals, known debt, archive and prohibit closing 
  assert.equal(d.total,9000);assert.equal(d.items.length,2);assert.equal(balance(d),600000);
  assert.equal(stage(patchData(d,'transit','3000')),'transit');
  assert.throws(()=>patchData(d,'closed','3000'));
- assert.equal(stage(patchData(d,'closed','9000')),'closed');
+ assert.throws(()=>patchData(d,'closed','9000'));const issued=patchData(d,'closed','9000',undefined,undefined,'5000');assert.equal(stage(issued),'closed');assert.equal(issued.asti_os.cost_minor,500000);
  assert.equal(stage(patchData(d,'cancelled','3000')),'cancelled');
  assert.throws(()=>patchData({...d,status:'cancelled'},'new','0'));
  const unknown=createData({client:'Тест',items:'Сумка | Чёрный | ONE SIZE | 1 | 2000',paid:''},'unknown-id','2026-12-13T10:00:00Z');
