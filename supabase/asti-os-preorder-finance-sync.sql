@@ -38,6 +38,8 @@ declare
  event_key text;
  order_label text;
  cost bigint;
+ receipt_total bigint := 0;
+ order_total bigint;
 begin
  if new.col is distinct from 'preorders' or new.data->>'source' is distinct from 'asti-os' then
   return new;
@@ -72,6 +74,60 @@ begin
  end if;
  if new.data->>'status'='closed' and
     (tg_op='INSERT' or old.data->>'status' is distinct from 'closed') then
+  if new.data->>'currency' is distinct from 'RUB' or
+     coalesce(new.data->>'total','') !~ '^[0-9]+(\\.[0-9]{1,2})?
+  if cost is null or cost<0 or cost>100000000000 then
+   raise exception 'preorder_cost_required';
+  end if;
+  if cost>0 then
+   event_key:=new.id||':cogs';
+   entry_id:=gen_random_uuid();
+   insert into public.asti_os_preorder_finance_events(event_key,order_id,event_type,amount_minor,ledger_id)
+   values(event_key,new.id,'cogs',cost,entry_id)
+   on conflict(event_key) do nothing
+   returning ledger_id into entry_id;
+   if entry_id is not null then
+    insert into public.asti_os_ledger(id,day,kind,amount_minor,note)
+    values(entry_id,(now() at time zone 'Europe/Moscow')::date,'cogs',cost,
+     left('Себестоимость предзаказа ASTI OS №'||order_label,300));
+   end if;
+  end if;
+ end if;
+ return new;
+end;
+$$;
+revoke all on function public.asti_os_sync_preorder_finance() from public, anon, authenticated;
+
+drop trigger if exists asti_os_preorder_finance_sync on public.fin_docs;
+create trigger asti_os_preorder_finance_sync
+after insert or update of data on public.fin_docs
+for each row execute function public.asti_os_sync_preorder_finance();
+ then
+   raise exception 'preorder_total_invalid';
+  end if;
+  order_total:=round((new.data->>'total')::numeric*100)::bigint;
+  if order_total<=0 or new_paid<>order_total then
+   raise exception 'preorder_not_fully_paid';
+  end if;
+  select coalesce(sum(amount_minor),0) into receipt_total
+   from public.asti_os_preorder_finance_events
+   where order_id=new.id and event_type='receipt';
+  if receipt_total>new_paid then
+   raise exception 'preorder_receipt_total_conflict';
+  elsif receipt_total<new_paid then
+   delta:=new_paid-receipt_total;
+   event_key:=new.id||':receipt-reconcile:'||new_paid::text;
+   entry_id:=gen_random_uuid();
+   insert into public.asti_os_preorder_finance_events(event_key,order_id,event_type,amount_minor,ledger_id)
+   values(event_key,new.id,'receipt',delta,entry_id)
+   on conflict(event_key) do nothing
+   returning ledger_id into entry_id;
+   if entry_id is not null then
+    insert into public.asti_os_ledger(id,day,kind,amount_minor,note)
+    values(entry_id,(now() at time zone 'Europe/Moscow')::date,'sale',delta,
+     left('Предзаказ ASTI OS №'||order_label||' · синхронизация ранее полученной оплаты',300));
+   end if;
+  end if;
   cost:=nullif(new.data->'asti_os'->>'cost_minor','')::bigint;
   if cost is null or cost<0 or cost>100000000000 then
    raise exception 'preorder_cost_required';
