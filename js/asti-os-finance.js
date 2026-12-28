@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s),cfg=window.ASTI_CONFIG;
-let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null,ledgerTab='all';
+let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null,ledgerTab='all',preorderFinanceSync='unknown';
 const origin='https://vmxpylqftsjyzlavoqfj.supabase.co';
 const SESSION_KEY='asti-os-session-v1';
 let refreshToken=null,expiresAt=0,renewing=null,sessionSaved=false;
@@ -45,7 +45,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',open:'Активный',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s;const hint=$('#login-message');if(hint)hint.textContent=s}
-function clear(forget=true){if(forget)forgetSession();token=null;refreshToken=null;expiresAt=0;renewing=null;seq++;clearSupplies();ledgerTab='all';if($('#ledger-search'))$('#ledger-search').value='';if($('#ledger-period'))$('#ledger-period').value='all';if($('#ledger-filter-status'))$('#ledger-filter-status').textContent='';if(window.ASTIPreorders)window.ASTIPreorders.clear();if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;resetPurchase();renderMoneyGuide();if($('#purchase-calc'))$('#purchase-calc').hidden=true;$('#ledger-form').reset?.();backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(forget=true){if(forget)forgetSession();token=null;refreshToken=null;expiresAt=0;renewing=null;seq++;clearSupplies();ledgerTab='all';preorderFinanceSync='unknown';if($('#ledger-search'))$('#ledger-search').value='';if($('#ledger-period'))$('#ledger-period').value='all';if($('#ledger-filter-status'))$('#ledger-filter-status').textContent='';if(window.ASTIPreorders)window.ASTIPreorders.clear();if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;resetPurchase();renderMoneyGuide();if($('#purchase-calc'))$('#purchase-calc').hidden=true;$('#ledger-form').reset?.();backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -229,7 +229,7 @@ function renderLedgerRows(){
  for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Планируемая выручка',Number.isSafeInteger(d.revenue_estimate_minor)?rub(BigInt(d.revenue_estimate_minor)):null],['Ожидаемая валовая прибыль',Number.isSafeInteger(d.profit_estimate_minor)?rub(BigInt(d.profit_estimate_minor)):null],['Маржинальность',typeof d.margin_pct==='number'?d.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}if(Array.isArray(d.variants)){for(const v of d.variants){const p=document.createElement('p');p.textContent=[v.color||'Цвет не указан',v.size||'Размер не указан',v.qty+' шт.',v.price_cny+' ¥/шт.',Number.isSafeInteger(v.retail_minor)?rub(BigInt(v.retail_minor))+'/шт.':'Цена продажи не указана',typeof v.margin_pct==='number'?'Маржа '+v.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'',v.weight_g==null?'Вес не указан':(v.weight_g/1000)+' кг/шт.'].join(' · ');details.append(p)}}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}(tr.lastElementChild||tr.lastChild).append(details)}root.append(tr)}
  const status=$('#ledger-filter-status');if(status)status.textContent=filtered.length?'Операций: '+filtered.length:'Нет операций по выбранному фильтру.';
 }
-window.ASTILedgerView={dashboardSnapshot(){if(!token||$('#workspace').hidden)return null;return {stock:$('#stock-status').textContent==='Актуальные опубликованные остатки'?stock.map(({name,price,stock})=>({name,price,stock})):null,ledger:$('#ledger-form').hidden?null:ledger.map(({day,kind,amount_minor})=>({day,kind,amount_minor}))}},filterLedger,purchaseCalculation,purchaseDetails,purchaseBatch,supplyMatches,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
+window.ASTILedgerView={dashboardSnapshot(){if(!token||$('#workspace').hidden)return null;return {stock:$('#stock-status').textContent==='Актуальные опубликованные остатки'?stock.map(({name,price,stock})=>({name,price,stock})):null,ledger:$('#ledger-form').hidden?null:ledger.map(({day,kind,amount_minor})=>({day,kind,amount_minor}))}},filterLedger,purchaseCalculation,purchaseDetails,purchaseBatch,supplyMatches,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,preorderFinanceSync:()=>preorderFinanceSync,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
 $('#ledger-search')?.addEventListener('input',()=>{if(token)renderLedgerRows()});
 $('#ledger-period')?.addEventListener('change',()=>{if(token)renderLedgerRows()});
 function partnerToggle(){const yes=['contribution','repayment'].includes($('#ledger-kind').value);$('#ledger-partner-label').hidden=!yes;$('#ledger-partner').required=yes;$('#ledger-partner').disabled=!yes}
@@ -335,6 +335,10 @@ async function supplyStep(r,stage,extra,box,mode='existing'){
   if(ticket===seq)status.textContent=stage==='received'?'Приёмка записана. Остатки обновлены из базы.':'Этап поставки сохранён.';
  }catch{if(ticket===seq)status.textContent='Операция не подтверждена. Проверьте текущий этап и остаток после обновления. Возможно, цвета или размеры не совпадают.'}
  finally{if(ticket===seq){supplyBusy=false;if(supplyReady){const message=status.textContent;renderSupplies();status.textContent=message}}}
+}
+async function checkPreorderFinanceSync(ticket){
+ try{await request('/rest/v1/asti_os_preorder_finance_events?select=event_key&limit=1');if(ticket===seq&&preorderFinanceSync!=='incomplete')preorderFinanceSync='ready'}
+ catch(e){if(ticket===seq)preorderFinanceSync=e.status===404?'missing':'unknown'}
 }
 async function loadLedger(ticket){
  backupReady(false);$('#ledger-form').hidden=true;
@@ -454,7 +458,16 @@ async function load(ticket){
  await loadLedger(ticket);if(ticket!==seq)return;
  renderPreorders(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU')+(sessionSaved?' · Вход сохранён в этой вкладке':' · Вход не сохранён: браузер или сервер не предоставил данные сессии'));
  const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};
- if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,async rows=>{if(token&&ticket===seq){renderPreorders(rows);await loadLedger(ticket)}});if(ticket!==seq)return;updatePurchaseCalc()}
+ if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,async rows=>{
+   if(token&&ticket===seq){
+    renderPreorders(rows);
+    if(preorderFinanceSync==='ready'){
+     try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response')}
+     catch(e){preorderFinanceSync=e.status===404?'incomplete':'unknown'}
+    }
+    await loadLedger(ticket)
+   }
+  });if(ticket!==seq)return;updatePurchaseCalc()}
  if(window.ASTIStockEditor){await loadSalesHistory(ticket);if(ticket!==seq)return;await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}});}
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
