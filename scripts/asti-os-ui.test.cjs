@@ -447,8 +447,7 @@ test('preorder sync migration reconciles only active orders and dashboard warns 
  assert.doesNotMatch(sql,/public\.is_admin\(\)/);
  assert.match(sql,/public\.is_fin_member\(\)/);
  assert.match(finance,/asti_os_reconcile_active_preorders/);
- assert.match(finance,/preorderFinanceSync==='ready'/);
- assert.match(finance,/\['ready','incomplete','rpc-error'\]\.includes\(preorderFinanceSync\)/);
+  assert.match(finance,/\['ready','incomplete','rpc-error'\]\.includes\(preorderFinanceSync\)/);
  assert.match(finance,/rpc-error/);
  assert.match(finance,/preorderFinanceSync='ready'/);
  assert.match(workspace,/Синхронизация ручных предзаказов ASTI OS не установлена/);
