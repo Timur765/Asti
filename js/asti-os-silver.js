@@ -6,7 +6,7 @@ let days=30;
 function aggregate(rows,count,today){
  const map=new Map();
  for(let i=count-1;i>=0;i--){const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-i);const day=d.toISOString().slice(0,10);map.set(day,{day,sale:0,purchase:0,records:0})}
- for(const r of rows){const a=map.get(r.day);if(!a||!['sale','purchase'].includes(r.kind))continue;a[r.kind]+=r.amount_minor/100;a.records++}
+ for(const r of rows){const a=map.get(r.day);if(!a||!['sale','preorder_sale','purchase'].includes(r.kind))continue;if(r.kind==='sale'||r.kind==='preorder_sale')a.sale+=r.amount_minor/100;else a.purchase+=r.amount_minor/100;a.records++}
  return [...map.values()];
 }
 function dateNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
