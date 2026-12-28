@@ -428,7 +428,7 @@ test('dashboard exposes separate cash, revenue, profit, partner investment and a
  const html=read('asti-os-silver.html'),workspace=read('js/asti-os-workspace.js'),preorders=read('js/asti-os-preorders.js'),finance=read('js/asti-os-finance.js');
  for(const id of ['overview-cash','overview-sales','overview-profit','overview-contributions','overview-debt','overview-units','overview-cards','overview-low-count'])assert.ok(html.includes('id="'+id+'"'),id);
  assert.match(workspace, /\['contributions',13\]/);
- assert.match(workspace, /dashboardSnapshot/);
+ assert.match(workspace, /dashboardSnapshot/);\n assert.match(workspace, /#preorder-cards/);\n assert.match(workspace, /Известно: /);
  assert.match(workspace, /preorder\.unknown\?'От '/);
  assert.match(preorders, /function dashboardSnapshot\(\)\{return request\?\{\.\.\.summarize\(rows\)\}:null\}/);
  assert.match(finance, /Вложения всего за вычетом возвратов/);
