@@ -29,7 +29,10 @@ function sync(){
  const preorder=authorized?window.ASTIPreorders?.dashboardSnapshot?.():null;
  $('#overview-debt').textContent=preorder?(preorder.unknown?'Известно: ':'')+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(preorder.debt/100):'—';
  $('#overview-debt-note').textContent=!preorder?'Данные заказов недоступны':preorder.unknown?'Неизвестна оплата по '+preorder.unknown+' заказам; они не включены в сумму':preorder.owing+' заказов с остатком к оплате';
- $('#overview-fin-note').textContent=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
+ const baseFinanceNote=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
+ const syncState=window.ASTILedgerView?.preorderFinanceSync?.()||'unknown';
+ const syncNote=syncState==='missing'?'Синхронизация предзаказов не установлена: их оплаты не входят в деньги журнала.':syncState==='incomplete'?'Синхронизация предзаказов настроена не полностью.':syncState==='unknown'?'Не удалось проверить синхронизацию предзаказов.':'';
+ $('#overview-fin-note').textContent=[baseFinanceNote,syncNote].filter(Boolean).join(' ');
  $('#overview-stock-note').textContent=stockOK?'Текущие опубликованные остатки':'Не удалось получить остатки';
  const out=$('#overview-low');out.replaceChildren();
  if(stockOK){
