@@ -462,7 +462,7 @@ async function load(ticket){
    if(token&&ticket===seq){
     renderPreorders(rows);
     if(preorderFinanceSync==='ready'){
-     try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response')}
+     try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response');preorderFinanceSync='ready'}
      catch(e){preorderFinanceSync=e.status===404?'incomplete':'rpc-error'}
     }
     await loadLedger(ticket)
