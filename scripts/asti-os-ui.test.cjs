@@ -450,7 +450,8 @@ test('preorder sync migration reconciles only active orders and dashboard warns 
  assert.match(finance,/preorderFinanceSync==='ready'/);
  assert.match(finance,/rpc-error/);
  assert.match(finance,/preorderFinanceSync='ready'/);
- assert.match(workspace,/Синхронизация предзаказов не установлена/);\n assert.match(workspace,/оплаты и выдачи не отражаются в деньгах и прибыли журнала/);
+ assert.match(workspace,/Синхронизация предзаказов не установлена/);
+ assert.match(workspace,/оплаты и выдачи не отражаются в деньгах и прибыли журнала/);
 });
 
 
