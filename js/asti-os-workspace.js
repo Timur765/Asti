@@ -27,8 +27,8 @@ function sync(){
  for(const [id,index] of [['cards',0],['units',1],['low-count',2]])$('#overview-'+id).textContent=stockOK?metric('#stock-metrics',index):'—';
  for(const [id,index] of [['profit',8],['sales',4],['cash',9],['contributions',13]])$('#overview-'+id).textContent=ledgerOK?metric('#ledger-metrics',index):'—';
  const preorder=authorized?window.ASTIPreorders?.dashboardSnapshot?.():null;
- $('#overview-debt').textContent=preorder?(preorder.unknown?'От ':'')+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(preorder.debt/100):'—';
- $('#overview-debt-note').textContent=!preorder?'Данные заказов недоступны':preorder.unknown?'Не уточнена оплата по '+preorder.unknown+' заказам':preorder.owing+' заказов с остатком к оплате';
+ $('#overview-debt').textContent=preorder?(preorder.unknown?'Известно: ':'')+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(preorder.debt/100):'—';
+ $('#overview-debt-note').textContent=!preorder?'Данные заказов недоступны':preorder.unknown?'Неизвестна оплата по '+preorder.unknown+' заказам; они не включены в сумму':preorder.owing+' заказов с остатком к оплате';
  $('#overview-fin-note').textContent=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
  $('#overview-stock-note').textContent=stockOK?'Текущие опубликованные остатки':'Не удалось получить остатки';
  const out=$('#overview-low');out.replaceChildren();
@@ -87,7 +87,7 @@ $('#quick-preorder').addEventListener('click',()=>{show('preorders');$('#preorde
 for(const k of Object.keys(kindNames))$('#quick-'+k).addEventListener('click',()=>quick(k));
 $('#stock-purchase').addEventListener('click',()=>quick('purchase'));
 const observer=new MutationObserver(sync);
-for(const id of ['#stock-metrics','#ledger-metrics','#ledger-rows','#restock-rows','#stock-status','#preorder-status','#pre-active','#pre-debt'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
+for(const id of ['#stock-metrics','#ledger-metrics','#ledger-rows','#restock-rows','#stock-status','#preorder-status','#preorder-cards','#pre-finance-metrics'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
 for(const id of ['#workspace','#ledger-form','#preorder-new-button'])observer.observe($(id),{attributes:true,attributeFilter:['hidden','disabled']});
 setFinanceTab('all');sync();
 })();
