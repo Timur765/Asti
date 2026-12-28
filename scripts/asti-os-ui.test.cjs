@@ -435,3 +435,15 @@ test('dashboard exposes separate cash, revenue, profit, partner investment and a
  assert.match(preorders, /function dashboardSnapshot\(\)\{return request\?\{\.\.\.summarize\(rows\)\}:null\}/);
  assert.match(finance, /Вложения всего за вычетом возвратов/);
 });
+
+
+test('preorder sync migration reconciles only active orders and dashboard warns when migration is absent',()=>{
+ const sql=read('supabase/asti-os-preorder-finance-sync.sql'),finance=read('js/asti-os-finance.js'),workspace=read('js/asti-os-workspace.js');
+ assert.match(sql,/create or replace function public\.asti_os_reconcile_active_preorders/);
+ assert.match(sql,/coalesce\(data->>'status',''\) not in \('closed','cancelled'\)/);
+ assert.match(sql,/coalesce\(data->'asti_os'->>'stage',''\) not in \('closed','cancelled'\)/);
+ assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);
+ assert.match(finance,/asti_os_reconcile_active_preorders/);
+ assert.match(finance,/preorderFinanceSync==='ready'/);
+ assert.match(workspace,/Синхронизация предзаказов не установлена/);
+});
