@@ -410,6 +410,12 @@ test('Silver dashboard uses recorded sales and purchases without invented activi
  const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'preorder_sale',amount_minor:50000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
  assert.equal(rows.length,7);assert.equal(rows[6].sale,3500);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,3);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
 });
+test('Silver navigation contains only the four working sections',()=>{
+ const html=read('asti-os-silver.html');
+ const nav=html.match(/<nav class="nav"[\\s\\S]*?<\\/nav>/)?.[0]||'';
+ assert.deepEqual([...nav.matchAll(/<button[^>]+id="nav-([^"]+)"/g)].map(m=>m[1]),['overview','stock','preorders','finance']);
+ assert.doesNotMatch(nav,/<span>Продажи<\\/span>|<span>Закупки<\\/span>/);
+});
 test('Silver layout preserves all original functional element identifiers',()=>{
  const ids=s=>[...s.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
  const original=ids(read('asti-os-finance.html')),silver=ids(read('asti-os-silver.html'));
