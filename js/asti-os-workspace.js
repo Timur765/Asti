@@ -25,8 +25,14 @@ function sync(){
  const ledgerOK=authorized&&!$('#ledger-form').hidden;
  const hasRows=ledgerOK&&(window.ASTILedgerView?.hasRows?.()??($('#ledger-rows').children.length>0));
  for(const [id,index] of [['cards',0],['units',1],['low-count',2]])$('#overview-'+id).textContent=stockOK?metric('#stock-metrics',index):'—';
- for(const [id,index] of [['profit',8],['sales',4],['cash',9]])$('#overview-'+id).textContent=hasRows?metric('#ledger-metrics',index):'—';
- $('#overview-fin-note').textContent=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
+ for(const [id,index] of [['profit',8],['sales',4],['cash',9],['contributions',13]])$('#overview-'+id).textContent=ledgerOK?metric('#ledger-metrics',index):'—';
+ const preorder=authorized?window.ASTIPreorders?.dashboardSnapshot?.():null;
+ $('#overview-debt').textContent=preorder?(preorder.unknown?'Известно: ':'')+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(preorder.debt/100):'—';
+ $('#overview-debt-note').textContent=!preorder?'Данные заказов недоступны':preorder.unknown?'Не удалось рассчитать остаток по '+preorder.unknown+' заказам; они не включены в сумму':preorder.owing+' заказов с остатком к оплате';
+ const baseFinanceNote=!ledgerOK?'Финансовые данные недоступны':!hasRows?'Журнал пока пуст':'По внесённым операциям; проверьте полноту себестоимости и расходов.';
+ const syncState=window.ASTILedgerView?.preorderFinanceSync?.()||'unknown';
+ const syncNote=syncState==='missing'?'Синхронизация ручных предзаказов ASTI OS не установлена: оплаты и выдачи не отражаются в деньгах и прибыли журнала.':syncState==='incomplete'?'Синхронизация ручных предзаказов ASTI OS настроена не полностью.':syncState==='rpc-error'?'Не удалось сверить ранее полученные оплаты ручных предзаказов ASTI OS.':syncState==='unknown'?'Не удалось проверить синхронизацию ручных предзаказов ASTI OS.':'';
+ $('#overview-fin-note').textContent=[baseFinanceNote,syncNote].filter(Boolean).join(' ');
  $('#overview-stock-note').textContent=stockOK?'Текущие опубликованные остатки':'Не удалось получить остатки';
  const out=$('#overview-low');out.replaceChildren();
  if(stockOK){
@@ -84,7 +90,7 @@ $('#quick-preorder').addEventListener('click',()=>{show('preorders');$('#preorde
 for(const k of Object.keys(kindNames))$('#quick-'+k).addEventListener('click',()=>quick(k));
 $('#stock-purchase').addEventListener('click',()=>quick('purchase'));
 const observer=new MutationObserver(sync);
-for(const id of ['#stock-metrics','#ledger-metrics','#ledger-rows','#restock-rows','#stock-status'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
+for(const id of ['#stock-metrics','#ledger-metrics','#ledger-rows','#restock-rows','#stock-status','#preorder-status','#preorder-cards','#pre-finance-metrics'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
 for(const id of ['#workspace','#ledger-form','#preorder-new-button'])observer.observe($(id),{attributes:true,attributeFilter:['hidden','disabled']});
 setFinanceTab('all');sync();
 })();

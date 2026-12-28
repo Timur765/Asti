@@ -6,7 +6,7 @@ let days=30;
 function aggregate(rows,count,today){
  const map=new Map();
  for(let i=count-1;i>=0;i--){const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-i);const day=d.toISOString().slice(0,10);map.set(day,{day,sale:0,purchase:0,records:0})}
- for(const r of rows){const a=map.get(r.day);if(!a||!['sale','purchase'].includes(r.kind))continue;a[r.kind]+=r.amount_minor/100;a.records++}
+ for(const r of rows){const a=map.get(r.day);if(!a||!['sale','preorder_sale','purchase'].includes(r.kind))continue;if(r.kind==='sale'||r.kind==='preorder_sale')a.sale+=r.amount_minor/100;else a.purchase+=r.amount_minor/100;a.records++}
  return [...map.values()];
 }
 function dateNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
@@ -33,7 +33,7 @@ function refresh(){
  const rows=d?.ledger??null;
  const sum=k=>rows?.reduce((a,r)=>a+(r.kind===k?r.amount_minor:0),0)/100;
  $('#silver-purchase').textContent=rows?.length?money(sum('purchase')):'—';
- $('#silver-gross').textContent=rows?.length?money(sum('sale')-sum('cogs')):'—';
+ $('#silver-gross').textContent=rows?.length?money(sum('sale')+sum('preorder_sale')-sum('cogs')):'—';
  drawChart(rows);
  const root=$('#silver-stock-rows');root.replaceChildren();
  if(!d?.stock){const tr=node('tr'),td=node('td','Склад недоступен');td.colSpan=3;tr.append(td);root.append(tr);return}
@@ -42,8 +42,8 @@ function refresh(){
 }
 for(const button of document.querySelectorAll('[data-silver-days]'))button.addEventListener('click',()=>{days=Number(button.dataset.silverDays);for(const b of document.querySelectorAll('[data-silver-days]'))b.setAttribute('aria-pressed',String(b===button));refresh()});
 $('#silver-open-stock').addEventListener('click',()=>$('#open-stock').click());
-$('#silver-nav-sale').addEventListener('click',()=>$('#quick-sale').click());
-$('#silver-nav-purchase').addEventListener('click',()=>$('#quick-purchase').click());
+$('#silver-nav-sale')?.addEventListener('click',()=>$('#quick-sale').click());
+$('#silver-nav-purchase')?.addEventListener('click',()=>$('#quick-purchase').click());
 const observer=new MutationObserver(refresh);
 for(const id of ['#stock-metrics','#ledger-metrics','#stock-status'])observer.observe($(id),{childList:true,subtree:true,characterData:true});
 for(const id of ['#workspace','#ledger-form'])observer.observe($(id),{attributes:true,attributeFilter:['hidden']});

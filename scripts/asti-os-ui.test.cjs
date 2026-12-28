@@ -198,7 +198,7 @@ test('preorders calculate item totals, known debt, archive and prohibit closing 
  assert.equal(d.total,9000);assert.equal(d.items.length,2);assert.equal(balance(d),600000);
  assert.equal(stage(patchData(d,'transit','3000')),'transit');
  assert.throws(()=>patchData(d,'closed','3000'));
- assert.equal(stage(patchData(d,'closed','9000')),'closed');
+ assert.throws(()=>patchData(d,'closed','9000'));const issued=patchData(d,'closed','9000',undefined,undefined,'5000');assert.equal(stage(issued),'closed');assert.equal(issued.asti_os.cost_minor,500000);
  assert.equal(stage(patchData(d,'cancelled','3000')),'cancelled');
  assert.throws(()=>patchData({...d,status:'cancelled'},'new','0'));
  const unknown=createData({client:'Тест',items:'Сумка | Чёрный | ONE SIZE | 1 | 2000',paid:''},'unknown-id','2026-12-13T10:00:00Z');
@@ -301,6 +301,15 @@ test('cash and profit breakdowns do not subtract procurement twice',()=>{
  assert.equal(d.cashLines.reduce((a,x)=>a+x[1],0n),d.cash);
  assert.equal(d.profitLines.reduce((a,x)=>a+x[1],0n),d.profit);
 });
+test('preorder payments affect cash, but issued orders affect revenue and profit',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function ledgerTotals('),end=source.indexOf('function rub(',start);
+ assert.ok(start>=0&&end>start);
+ const totals=vm.runInNewContext(source.slice(start,end)+'\n ledgerTotals');
+ const paid=totals([{kind:'preorder_receipt',amount_minor:500000}]);
+ assert.equal(paid.cash,500000n);assert.equal(paid.revenue,0n);assert.equal(paid.net,0n);
+ const issued=totals([{kind:'preorder_receipt',amount_minor:500000},{kind:'preorder_sale',amount_minor:500000},{kind:'cogs',amount_minor:200000}]);
+ assert.equal(issued.cash,500000n);assert.equal(issued.revenue,500000n);assert.equal(issued.gross,300000n);assert.equal(issued.net,300000n);
+});
 test('quick sale only offers available products with known variants',()=>{
  const document={querySelector(){return {addEventListener(){}}}},window={};
  vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
@@ -398,12 +407,60 @@ test('ASTI OS restores tab session on reload, renews expired tokens, and clears 
 test('Silver dashboard uses recorded sales and purchases without invented activity',()=>{
  const source=read('js/asti-os-silver.js'),start=source.indexOf('function aggregate('),end=source.indexOf('function dateNow(',start);
  const aggregate=vm.runInNewContext(source.slice(start,end)+'\n aggregate');
- const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
- assert.equal(rows.length,7);assert.equal(rows[6].sale,3000);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,2);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
+ const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'preorder_sale',amount_minor:50000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
+ assert.equal(rows.length,7);assert.equal(rows[6].sale,3500);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,3);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
+});
+test('Silver navigation contains only the four working sections',()=>{
+ const html=read('asti-os-silver.html');
+ const nav=html.match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0]||'';
+ assert.deepEqual([...nav.matchAll(/<button[^>]+id="nav-([^"]+)"/g)].map(m=>m[1]),['overview','stock','preorders','finance']);
+ assert.doesNotMatch(nav,/<span>Продажи<\/span>|<span>Закупки<\/span>/);
 });
 test('Silver layout preserves all original functional element identifiers',()=>{
  const ids=s=>[...s.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
  const original=ids(read('asti-os-finance.html')),silver=ids(read('asti-os-silver.html'));
  assert.equal(silver.length,new Set(silver).size);for(const id of original)assert.ok(silver.includes(id),id);
  assert.ok(read('asti-os-silver.html').includes('js/asti-os-silver.js'));
+});
+
+
+test('dashboard exposes separate cash, revenue, profit, partner investment and active preorder debt',()=>{
+ const html=read('asti-os-silver.html'),workspace=read('js/asti-os-workspace.js'),preorders=read('js/asti-os-preorders.js'),finance=read('js/asti-os-finance.js');
+ for(const id of ['overview-cash','overview-sales','overview-profit','overview-contributions','overview-debt','overview-units','overview-cards','overview-low-count'])assert.ok(html.includes('id="'+id+'"'),id);
+ assert.match(workspace, /\['contributions',13\]/);
+ assert.match(workspace, /dashboardSnapshot/);
+ assert.match(workspace, /#preorder-cards/);
+ assert.match(workspace, /Известно: /);
+ assert.match(workspace, /Не удалось рассчитать остаток/);
+ assert.match(workspace, /preorder\.unknown\?'Известно: '/);
+ assert.match(preorders, /function dashboardSnapshot\(\)\{return request\?\{\.\.\.summarize\(rows\)\}:null\}/);
+ assert.match(finance, /Вложения всего за вычетом возвратов/);
+});
+
+
+test('preorder sync migration reconciles only active orders and dashboard warns when migration is absent',()=>{
+ const sql=read('supabase/asti-os-preorder-finance-sync.sql'),finance=read('js/asti-os-finance.js'),workspace=read('js/asti-os-workspace.js');
+ assert.match(sql,/create or replace function public\.asti_os_reconcile_active_preorders/);
+ assert.match(sql,/coalesce\(data->>'status',''\) not in \('closed','cancelled'\)/);
+ assert.match(sql,/coalesce\(data->'asti_os'->>'stage',''\) not in \('closed','cancelled'\)/);
+ assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);
+ assert.doesNotMatch(sql,/public\.is_admin\(\)/);
+ assert.match(sql,/public\.is_fin_member\(\)/);
+ assert.match(finance,/asti_os_reconcile_active_preorders/);
+  assert.match(finance,/\['ready','incomplete','rpc-error'\]\.includes\(preorderFinanceSync\)/);
+ assert.match(finance,/rpc-error/);
+ assert.match(finance,/preorderFinanceSync='ready'/);
+ assert.match(workspace,/Синхронизация ручных предзаказов ASTI OS не установлена/);
+ assert.match(workspace,/оплаты и выдачи не отражаются в деньгах и прибыли журнала/);
+});
+
+
+test('overview explains the meaning and limits of each financial KPI',()=>{
+ const html=read('asti-os-silver.html');
+ assert.match(html,/id="overview-cash"/);
+ assert.match(html,/class="card overview-explain"/);
+ assert.ok(html.indexOf('class="card overview-explain"')>html.indexOf('</section></div>',html.indexOf('id="overview-contributions"')));
+ assert.match(html,/а не баланс банковской карты/);
+ assert.match(html,/Предоплаты до выдачи сюда не входят/);
+ assert.match(html,/Это не прибыль/);
 });

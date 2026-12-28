@@ -96,14 +96,24 @@ function createData(values,id,now){
  if(received!==null&&received>totalMinor)throw Error('overpaid');
  return {orderNumber:'OS-'+id.slice(0,8).toUpperCase(),date:now.slice(0,10),ts:Date.parse(now),client,currency:'RUB',items:items.map((i,n)=>({...i,id:id+'-'+(n+1)})),total:totalMinor/100,unpricedItems:0,status:'open',source:'asti-os',note,asti_os:{stage:'new',contact,paid_minor:received,rate_rub_cny:rate,shipping_minor:shipping,shipping_per_kg_minor:tariff}};
 }
-function patchData(d,next,receivedText,rateText,shippingText){
+function patchData(d,next,receivedText,rateText,shippingText,costText){
  const current=stage(d);
  if(['closed','cancelled'].includes(current))throw Error('archived');
  if(!Object.hasOwn(stages,next))throw Error('stage');
- const received=minor(receivedText,true),amount=total(d);
+ const received=minor(receivedText,true),amount=total(d),before=paid(d);
  if(received!==null&&(amount===null||received>amount))throw Error('amount');
+ if(received!==null&&before!==null&&received<before)throw Error('payment_decrease');
  if(next==='closed'&&(amount===null||received===null||received!==amount))throw Error('unpaid');
- return {...d,status:next==='closed'||next==='cancelled'?next:d.status||'open',asti_os:{...(d.asti_os||{}),stage:next,paid_minor:received,...(rateText===undefined?{}:{rate_rub_cny:rateValue(rateText)}),...(shippingText===undefined?{}:{shipping_minor:minor(shippingText,true)})}};
+ const meta={...(d.asti_os||{}),stage:next,paid_minor:received,
+  ...(rateText===undefined?{}:{rate_rub_cny:rateValue(rateText)}),
+  ...(shippingText===undefined?{}:{shipping_minor:minor(shippingText,true)})};
+ if(next==='closed'){
+  const override=minor(costText,true),calculated=economics({...d,asti_os:meta}).cost;
+  const cost=override===null?calculated:override;
+  if(cost===null)throw Error('cost');
+  meta.cost_minor=cost;
+ }
+ return {...d,status:next==='closed'||next==='cancelled'?next:d.status||'open',asti_os:meta};
 }
 function paymentState(d){const a=total(d),b=paid(d);return a===null||b===null||b>a?'unknown':a===b?'paid':b===0?'unpaid':'partial'}
 const paymentLabels={unknown:'Оплата не уточнена',paid:'Полностью оплачен',unpaid:'Не оплачен',partial:'Частично оплачен'};
@@ -117,6 +127,7 @@ function summarize(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
  return {active:active.length,transit:active.filter(r=>stage(r.data)==='transit').length,debt:active.reduce((a,r)=>a+(balance(r.data)??0),0),unknown:active.filter(r=>balance(r.data)===null).length,paid:active.reduce((a,r)=>a+(paid(r.data)??0),0),paidUnknown:active.filter(r=>paid(r.data)===null).length,owing:active.filter(r=>balance(r.data)>0).length};
 }
+function dashboardSnapshot(){return request?{...summarize(rows)}:null}
 function financeForecast(list){
  const active=list.filter(r=>!['closed','cancelled'].includes(stage(r.data)));
  const stats=summarize(list);
@@ -204,8 +215,8 @@ function render(){
   if(!['closed','cancelled'].includes(s)){
    const details=el('details'),summary=el('summary','Изменить статус и оплату'),form=el('div',undefined,'preorder-edit'),l=el('label','Этап заказа'),sel=el('select');
    for(const [k,v] of Object.entries(stages)){const o=el('option',v);o.value=k;sel.append(o)}sel.value=s;l.append(sel);form.append(l);
-   const p=field(form,'Всего получено от клиента, ₽',paid(d)===null?'':paid(d)/100,'number'),rate=field(form,'Курс закупки, ₽ за 1 ¥',d.asti_os?.rate_rub_cny??'','number'),ship=field(form,'Фактическая доставка, ₽ (если отличается)',d.asti_os?.shipping_minor==null?'':d.asti_os.shipping_minor/100,'number');rate.step='any';const msg=el('p','','hint'),btn=el('button','Сохранить','primary');btn.type='button';btn.disabled=busy;
-   btn.addEventListener('click',async()=>{if(busy||!request)return;let data;try{data=patchData(d,sel.value,p.value,rate.value,ship.value)}catch{msg.textContent='Уточните оплату. Для выдачи заказ должен быть полностью оплачен.';return}
+   const p=field(form,'Всего получено от клиента, ₽',paid(d)===null?'':paid(d)/100,'number'),rate=field(form,'Курс закупки, ₽ за 1 ¥',d.asti_os?.rate_rub_cny??'','number'),ship=field(form,'Фактическая доставка, ₽ (если отличается)',d.asti_os?.shipping_minor==null?'':d.asti_os.shipping_minor/100,'number'),knownCost=economics(d).cost,cost=field(form,'Себестоимость, ₽ (авторасчёт; можно исправить)',knownCost===null?'':(knownCost/100).toFixed(2),'number');rate.step='any';cost.min='0';cost.step='0.01';const msg=el('p','','hint'),btn=el('button','Сохранить','primary');btn.type='button';btn.disabled=busy;
+   btn.addEventListener('click',async()=>{if(busy||!request)return;let data;try{data=patchData(d,sel.value,p.value,rate.value,ship.value,cost.value)}catch(e){msg.textContent=e.message==='cost'?'Для выдачи укажите себестоимость товара и доставки.':e.message==='payment_decrease'?'Нельзя уменьшить уже записанную оплату. Возврат оформляется отдельной операцией.':'Уточните оплату. Для выдачи заказ должен быть полностью оплачен.';return}
     if(sel.value==='cancelled'&&!window.confirm('Отменить предзаказ? Возврат денег нужно учесть отдельно.'))return;
     if(sel.value==='closed'&&!window.confirm('Подтвердить выдачу полностью оплаченного заказа?'))return;
     const ticket=seq;busy=true;btn.disabled=true;msg.textContent='Сохраняем…';
@@ -229,7 +240,7 @@ async function reload(){
   all.push(...result);if(result.length<200){complete=true;break}
  }
  if(!complete)throw Error('limit');if(ticket!==seq)return;rows=all;busy=false;render();
- if(refresh)refresh(rows.map(r=>({id:r.id,status:r.data.status,currency:r.data.currency,total:r.data.total,order_number:r.data.orderNumber,order_date:r.data.date})));
+ if(refresh)await refresh(rows.map(r=>({id:r.id,status:r.data.status,currency:r.data.currency,total:r.data.total,order_number:r.data.orderNumber,order_date:r.data.date})));
 }
 function applyTariffs(){
  const form=$('#preorder-form'),d=tariffDoc?.data||{};
@@ -325,5 +336,5 @@ function setup(){
  });
 }
 if($('#preorder-form')?.elements)setup();
-window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc,financeForecast};
+window.ASTIPreorders={load,clear,minor,itemsFromText,createData,patchData,summarize,balance,stage,detailedItems,economics,safeLink,rateValue,paymentState,addPayment,weightGrams,totalWeight,deliveryCalc,financeForecast,dashboardSnapshot};
 })();

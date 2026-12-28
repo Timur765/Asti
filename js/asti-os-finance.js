@@ -1,7 +1,7 @@
 'use strict';
 (function(){
 const $=s=>document.querySelector(s),cfg=window.ASTI_CONFIG;
-let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null,ledgerTab='all';
+let token=null,seq=0,busy=false,stock=[],ledger=[],pending=null,ledgerTab='all',preorderFinanceSync='unknown';
 const origin='https://vmxpylqftsjyzlavoqfj.supabase.co';
 const SESSION_KEY='asti-os-session-v1';
 let refreshToken=null,expiresAt=0,renewing=null,sessionSaved=false;
@@ -45,7 +45,7 @@ function group(rows){
 }
 const labels={cancelled:'Отменён',closed:'Закрыт',open:'Активный',unknown:'Не указан'};
 function setStatus(s){$('#status').textContent=s;const hint=$('#login-message');if(hint)hint.textContent=s}
-function clear(forget=true){if(forget)forgetSession();token=null;refreshToken=null;expiresAt=0;renewing=null;seq++;clearSupplies();ledgerTab='all';if($('#ledger-search'))$('#ledger-search').value='';if($('#ledger-period'))$('#ledger-period').value='all';if($('#ledger-filter-status'))$('#ledger-filter-status').textContent='';if(window.ASTIPreorders)window.ASTIPreorders.clear();if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;resetPurchase();renderMoneyGuide();if($('#purchase-calc'))$('#purchase-calc').hidden=true;$('#ledger-form').reset?.();backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
+function clear(forget=true){if(forget)forgetSession();token=null;refreshToken=null;expiresAt=0;renewing=null;seq++;clearSupplies();ledgerTab='all';preorderFinanceSync='unknown';if($('#ledger-search'))$('#ledger-search').value='';if($('#ledger-period'))$('#ledger-period').value='all';if($('#ledger-filter-status'))$('#ledger-filter-status').textContent='';if(window.ASTIPreorders)window.ASTIPreorders.clear();if(window.ASTIStockEditor){window.ASTIStockEditor.clear();$('#preorder-list').replaceChildren();$('#sale-history-rows').replaceChildren();$('#sale-history-status').textContent='';}stock=[];publishStock();ledger=[];pending=null;resetPurchase();renderMoneyGuide();if($('#purchase-calc'))$('#purchase-calc').hidden=true;$('#ledger-form').reset?.();backupReady(false);clearAnalytics();clearRestock();$('#ledger-form').hidden=true;$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();$('#ledger-status').textContent='';$('#stock-rows').replaceChildren();$('#stock-metrics').replaceChildren();$('#stock-search').value='';$('#stock-status').textContent='';$('#workspace').hidden=true;$('#metrics').replaceChildren();$('#rows').replaceChildren();$('#logout').hidden=true;$('#refresh').hidden=true;$('#login').hidden=false}
 function format(n,c){try{return new Intl.NumberFormat('ru-RU',{style:'currency',currency:c}).format(n)}catch{return n.toLocaleString('ru-RU')}}
 function render(rows){
  const groups=group(rows);
@@ -85,16 +85,16 @@ async function loadStock(ticket){
 }
 $('#stock-search').addEventListener('input',()=>{if(token&&!$('#workspace').hidden&&$('#stock-status').textContent==='Актуальные опубликованные остатки')renderStock()});
 
-const kinds={contribution:'Вложение',repayment:'Возврат вложений',purchase:'Закупка',shipping:'Доставка закупки',sale:'Оплаченная продажа',cogs:'Себестоимость продаж',expense:'Прочий расход'};
+const kinds={contribution:'Вложение',repayment:'Возврат вложений',purchase:'Закупка',shipping:'Доставка закупки',sale:'Оплаченная продажа',preorder_receipt:'Оплата предзаказа',preorder_sale:'Выручка по выданному предзаказу',cogs:'Себестоимость продаж',expense:'Прочий расход'};
 const partners={timur:'Тимур',said:'Саид'};
 function ledgerTotals(rows){
- const t={contribution:0n,repayment:0n,purchase:0n,shipping:0n,sale:0n,cogs:0n,expense:0n,timur:0n,said:0n};
+ const t={contribution:0n,repayment:0n,purchase:0n,shipping:0n,sale:0n,preorder_receipt:0n,preorder_sale:0n,cogs:0n,expense:0n,timur:0n,said:0n};
  for(const r of rows){const a=BigInt(r.amount_minor);t[r.kind]+=a;if(r.kind==='contribution')t[r.partner]+=a;if(r.kind==='repayment')t[r.partner]-=a}
- return {...t,gross:t.sale-t.cogs,net:t.sale-t.cogs-t.expense,cash:t.contribution-t.repayment-t.purchase-t.shipping+t.sale-t.expense};
+ return {...t,revenue:t.sale+t.preorder_sale,gross:t.sale+t.preorder_sale-t.cogs,net:t.sale+t.preorder_sale-t.cogs-t.expense,cash:t.contribution-t.repayment-t.purchase-t.shipping+t.sale+t.preorder_receipt-t.expense};
 }
 function rub(n){const a=n<0n?-n:n;return (n<0n?'−':'')+new Intl.NumberFormat('ru-RU').format(a/100n)+','+String(a%100n).padStart(2,'0')+' ₽'}
 function moneyBreakdown(t){
- return {cash:t.cash,profit:t.net,cashLines:[['Вложения партнёров',t.contribution],['Получено от продаж',t.sale],['Возврат вложений',-t.repayment],['Оплата товара',-t.purchase],['Оплата доставки',-t.shipping],['Другие расходы',-t.expense]],profitLines:[['Выручка',t.sale],['Себестоимость проданных вещей',-t.cogs],['Другие расходы',-t.expense]]};
+ return {cash:t.cash,profit:t.net,cashLines:[['Вложения партнёров',t.contribution],['Получено от продаж со склада',t.sale],['Получено по предзаказам',t.preorder_receipt??0n],['Возврат вложений',-t.repayment],['Оплата товара',-t.purchase],['Оплата доставки',-t.shipping],['Другие расходы',-t.expense]],profitLines:[['Выручка по продажам',t.sale],['Выручка по выданным предзаказам',t.preorder_sale??0n],['Себестоимость проданных вещей',-t.cogs],['Другие расходы',-t.expense]]};
 }
 function renderMoneyGuide(t=null){
  const root=$('#money-guide-values'),status=$('#money-guide-status');
@@ -213,11 +213,11 @@ $('#buy-apply')?.addEventListener('click',()=>{
 function parseAmount(raw){const m=String(raw).trim().replace(',','.').match(/^(\d{1,10})(?:\.(\d{1,2}))?$/);if(!m)throw Error('amount');const a=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(!Number.isSafeInteger(a)||a<=0||a>100000000000)throw Error('amount');return a}
 function ledgerRender(){
  const t=ledgerTotals(ledger);$('#ledger-metrics').replaceChildren();$('#ledger-rows').replaceChildren();
- for(const [name,n] of [['Вложения Тимура за вычетом возврата',t.timur],['Вложения Саида за вычетом возврата',t.said],['Закупки',t.purchase],['Доставка',t.shipping],['Оплаченные продажи',t.sale],['Себестоимость продаж',t.cogs],['Валовая прибыль',t.gross],['Прочие расходы',t.expense],['Расчётная чистая прибыль',t.net],['Движение денег по журналу',t.cash]]){
+ for(const [name,n] of [['Вложения Тимура за вычетом возврата',t.timur],['Вложения Саида за вычетом возврата',t.said],['Закупки',t.purchase],['Доставка',t.shipping],['Выручка всего',t.revenue],['Себестоимость продаж',t.cogs],['Валовая прибыль',t.gross],['Прочие расходы',t.expense],['Расчётная чистая прибыль',t.net],['Движение денег по журналу',t.cash],['Продажи со склада',t.sale],['Оплаты предзаказов',t.preorder_receipt],['Выручка по выданным предзаказам',t.preorder_sale],['Вложения всего за вычетом возвратов',t.contribution-t.repayment]]){
  const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=rub(n);el.append(label,value);$('#ledger-metrics').append(el)}
  renderLedgerRows();renderMoneyGuide(t);
 }
-const ledgerGroups={all:Object.keys(kinds),sale:['sale','cogs'],purchase:['purchase','shipping'],expense:['expense'],partners:['contribution','repayment']};
+const ledgerGroups={all:Object.keys(kinds),sale:['sale','preorder_receipt','preorder_sale','cogs'],purchase:['purchase','shipping'],expense:['expense'],partners:['contribution','repayment']};
 function filterLedger(rows,tab,query,period,today){
  const valid=ledgerGroups[tab]||ledgerGroups.all,q=query.trim().toLocaleLowerCase('ru');
  const start=new Date(today+'T12:00:00Z');start.setUTCDate(start.getUTCDate()-6);const week=start.toISOString().slice(0,10);
@@ -229,7 +229,7 @@ function renderLedgerRows(){
  for(const r of filtered){const tr=document.createElement('tr');for(const v of [r.day,kinds[r.kind],partners[r.partner]||'—',rub(BigInt(r.amount_minor)),r.note]){const td=document.createElement('td');td.textContent=v;tr.append(td)}const d=r.purchase_details;if(d&&typeof d==='object'){const details=document.createElement('details'),summary=document.createElement('summary');details.className='purchase-history-detail';summary.textContent='Характеристики закупки';details.append(summary);for(const [label,value] of [['Название',d.name],['Тип',d.type],['Цвет',d.color],['Размер',d.size],['Количество',d.qty],['Цена за шт., ¥',d.price_cny],['Курс',d.rate],['Вес за шт., кг',d.weight_g==null?null:d.weight_g/1000],['Тариф, ₽/кг',d.tariff_rub_kg],['Доставка (оценка)',Number.isSafeInteger(d.shipping_estimate_minor)?rub(BigInt(d.shipping_estimate_minor)):null],['Планируемая выручка',Number.isSafeInteger(d.revenue_estimate_minor)?rub(BigInt(d.revenue_estimate_minor)):null],['Ожидаемая валовая прибыль',Number.isSafeInteger(d.profit_estimate_minor)?rub(BigInt(d.profit_estimate_minor)):null],['Маржинальность',typeof d.margin_pct==='number'?d.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':null],['Примечание',d.comment]]){if(value==null||value==='')continue;const p=document.createElement('p');p.textContent=label+': '+String(value);details.append(p)}if(Array.isArray(d.variants)){for(const v of d.variants){const p=document.createElement('p');p.textContent=[v.color||'Цвет не указан',v.size||'Размер не указан',v.qty+' шт.',v.price_cny+' ¥/шт.',Number.isSafeInteger(v.retail_minor)?rub(BigInt(v.retail_minor))+'/шт.':'Цена продажи не указана',typeof v.margin_pct==='number'?'Маржа '+v.margin_pct.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'',v.weight_g==null?'Вес не указан':(v.weight_g/1000)+' кг/шт.'].join(' · ');details.append(p)}}try{const u=new URL(d.link);if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){const a=document.createElement('a');a.textContent='Открыть товар у поставщика';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';details.append(a)}}catch{}(tr.lastElementChild||tr.lastChild).append(details)}root.append(tr)}
  const status=$('#ledger-filter-status');if(status)status.textContent=filtered.length?'Операций: '+filtered.length:'Нет операций по выбранному фильтру.';
 }
-window.ASTILedgerView={dashboardSnapshot(){if(!token||$('#workspace').hidden)return null;return {stock:$('#stock-status').textContent==='Актуальные опубликованные остатки'?stock.map(({name,price,stock})=>({name,price,stock})):null,ledger:$('#ledger-form').hidden?null:ledger.map(({day,kind,amount_minor})=>({day,kind,amount_minor}))}},filterLedger,purchaseCalculation,purchaseDetails,purchaseBatch,supplyMatches,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
+window.ASTILedgerView={dashboardSnapshot(){if(!token||$('#workspace').hidden)return null;return {stock:$('#stock-status').textContent==='Актуальные опубликованные остатки'?stock.map(({name,price,stock})=>({name,price,stock})):null,ledger:$('#ledger-form').hidden?null:ledger.map(({day,kind,amount_minor})=>({day,kind,amount_minor}))}},filterLedger,purchaseCalculation,purchaseDetails,purchaseBatch,supplyMatches,moneyBreakdown,updatePurchaseCalc,hasRows:()=>ledger.length>0,preorderFinanceSync:()=>preorderFinanceSync,setTab(tab){ledgerTab=ledgerGroups[tab]?tab:'all';if(token)renderLedgerRows()}};
 $('#ledger-search')?.addEventListener('input',()=>{if(token)renderLedgerRows()});
 $('#ledger-period')?.addEventListener('change',()=>{if(token)renderLedgerRows()});
 function partnerToggle(){const yes=['contribution','repayment'].includes($('#ledger-kind').value);$('#ledger-partner-label').hidden=!yes;$('#ledger-partner').required=yes;$('#ledger-partner').disabled=!yes}
@@ -336,6 +336,10 @@ async function supplyStep(r,stage,extra,box,mode='existing'){
  }catch{if(ticket===seq)status.textContent='Операция не подтверждена. Проверьте текущий этап и остаток после обновления. Возможно, цвета или размеры не совпадают.'}
  finally{if(ticket===seq){supplyBusy=false;if(supplyReady){const message=status.textContent;renderSupplies();status.textContent=message}}}
 }
+async function checkPreorderFinanceSync(ticket){
+ try{await request('/rest/v1/asti_os_preorder_finance_events?select=event_key&limit=1');if(ticket===seq&&!['incomplete','rpc-error'].includes(preorderFinanceSync))preorderFinanceSync='ready'}
+ catch(e){if(ticket===seq)preorderFinanceSync=e.status===404?'missing':'unknown'}
+}
 async function loadLedger(ticket){
  backupReady(false);$('#ledger-form').hidden=true;
  const q=new URLSearchParams({select:'id,day,kind,partner,amount_minor,note,purchase_details',order:'day.desc,id.desc'});
@@ -385,14 +389,14 @@ function monthlyTotals(rows){const groups=new Map();for(const r of rows){const k
 function renderAnalytics(){
  clearAnalytics();const month=$('#report-month').value;const filtered=ledger.filter(r=>r.day.startsWith(month));const t=ledgerTotals(filtered);
  $('#report-status').textContent=filtered.length?'Операций за выбранный месяц: '+filtered.length:'За выбранный месяц нет записей. Это не означает отсутствие продаж.';
- for(const [name,n] of [['Выручка',rub(t.sale)],['Валовая прибыль',rub(t.gross)],['Расчётная чистая прибыль',rub(t.net)],['Чистая маржа',margin(t.net,t.sale)],['Движение денег',rub(t.cash)]]){
+ for(const [name,n] of [['Выручка',rub(t.revenue)],['Валовая прибыль',rub(t.gross)],['Расчётная чистая прибыль',rub(t.net)],['Чистая маржа',margin(t.net,t.revenue)],['Движение денег',rub(t.cash)]]){
  const el=document.createElement('div'),label=document.createElement('small'),value=document.createElement('div');el.className='card';label.textContent=name;value.className='num';value.textContent=n;el.append(label,value);$('#report-metrics').append(el)}
- for(const m of monthlyTotals(ledger))addRow($('#month-rows'),[m.month,rub(m.sale),rub(m.gross),rub(m.net),margin(m.net,m.sale)]);
+ for(const m of monthlyTotals(ledger))addRow($('#month-rows'),[m.month,rub(m.revenue),rub(m.gross),rub(m.net),margin(m.net,m.revenue)]);
  renderDaily();
 }
 function renderDaily(){
  const day=$('#report-day').value;const rows=ledger.filter(r=>r.day===day),t=ledgerTotals(rows);
- const lines=['ASTI — отчёт за '+day,'Операций в журнале: '+rows.length,'Оплаченные продажи: '+rub(t.sale),'Себестоимость продаж: '+rub(t.cogs),'Прочие расходы: '+rub(t.expense),'Расчётная чистая прибыль: '+rub(t.net),'Закупки: '+rub(t.purchase),'Доставка закупок: '+rub(t.shipping),'Движение денег: '+rub(t.cash)];
+ const lines=['ASTI — отчёт за '+day,'Операций в журнале: '+rows.length,'Продажи со склада: '+rub(t.sale),'Оплаты по предзаказам: '+rub(t.preorder_receipt),'Выручка по выданным предзаказам: '+rub(t.preorder_sale),'Себестоимость продаж: '+rub(t.cogs),'Прочие расходы: '+rub(t.expense),'Расчётная чистая прибыль: '+rub(t.net),'Закупки: '+rub(t.purchase),'Доставка закупок: '+rub(t.shipping),'Движение денег: '+rub(t.cash)];
  if(!rows.length)lines.push('За эту дату записей нет; фактические показатели неизвестны.');
  if($('#stock-status').textContent==='Актуальные опубликованные остатки')lines.push('Склад на момент загрузки: '+stock.length+' карточек / '+stock.reduce((a,r)=>a+r.stock,0)+' шт.','Низкий остаток (1–2 шт.): '+stock.filter(r=>r.stock<=2).length+' карточек');
  else lines.push('Склад: данные недоступны.');
@@ -454,7 +458,16 @@ async function load(ticket){
  await loadLedger(ticket);if(ticket!==seq)return;
  renderPreorders(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU')+(sessionSaved?' · Вход сохранён в этой вкладке':' · Вход не сохранён: браузер или сервер не предоставил данные сессии'));
  const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};
- if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,rows=>{if(token&&ticket===seq)renderPreorders(rows)});if(ticket!==seq)return;updatePurchaseCalc()}
+ if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,async rows=>{
+   if(token&&ticket===seq){
+    renderPreorders(rows);
+    if(['ready','incomplete','rpc-error'].includes(preorderFinanceSync)){
+     try{const count=await(await guarded('/rest/v1/rpc/asti_os_reconcile_active_preorders','POST',{})).json();if(!Number.isSafeInteger(count)||count<0)throw Error('reconcile_response');preorderFinanceSync='ready'}
+     catch(e){preorderFinanceSync=e.status===404?'incomplete':'rpc-error'}
+    }
+    await loadLedger(ticket)
+   }
+  });if(ticket!==seq)return;updatePurchaseCalc()}
  if(window.ASTIStockEditor){await loadSalesHistory(ticket);if(ticket!==seq)return;await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}});}
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
