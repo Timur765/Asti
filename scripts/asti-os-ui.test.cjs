@@ -301,6 +301,15 @@ test('cash and profit breakdowns do not subtract procurement twice',()=>{
  assert.equal(d.cashLines.reduce((a,x)=>a+x[1],0n),d.cash);
  assert.equal(d.profitLines.reduce((a,x)=>a+x[1],0n),d.profit);
 });
+test('preorder payments affect cash, but issued orders affect revenue and profit',()=>{
+ const source=read('js/asti-os-finance.js'),start=source.indexOf('function ledgerTotals('),end=source.indexOf('function rub(',start);
+ assert.ok(start>=0&&end>start);
+ const totals=vm.runInNewContext(source.slice(start,end)+'\\n ledgerTotals');
+ const paid=totals([{kind:'preorder_receipt',amount_minor:500000}]);
+ assert.equal(paid.cash,500000n);assert.equal(paid.revenue,0n);assert.equal(paid.net,0n);
+ const issued=totals([{kind:'preorder_receipt',amount_minor:500000},{kind:'preorder_sale',amount_minor:500000},{kind:'cogs',amount_minor:200000}]);
+ assert.equal(issued.cash,500000n);assert.equal(issued.revenue,500000n);assert.equal(issued.gross,300000n);assert.equal(issued.net,300000n);
+});
 test('quick sale only offers available products with known variants',()=>{
  const document={querySelector(){return {addEventListener(){}}}},window={};
  vm.runInNewContext(read('js/asti-os-stock-editor.js'),{document,window});
@@ -398,8 +407,8 @@ test('ASTI OS restores tab session on reload, renews expired tokens, and clears 
 test('Silver dashboard uses recorded sales and purchases without invented activity',()=>{
  const source=read('js/asti-os-silver.js'),start=source.indexOf('function aggregate('),end=source.indexOf('function dateNow(',start);
  const aggregate=vm.runInNewContext(source.slice(start,end)+'\n aggregate');
- const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
- assert.equal(rows.length,7);assert.equal(rows[6].sale,3000);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,2);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
+ const rows=aggregate([{day:'2026-12-12',kind:'sale',amount_minor:300000},{day:'2026-12-12',kind:'preorder_sale',amount_minor:50000},{day:'2026-12-12',kind:'purchase',amount_minor:100000},{day:'2026-12-12',kind:'cogs',amount_minor:50000},{day:'2026-12-11',kind:'sale',amount_minor:-10000}],7,'2026-12-12');
+ assert.equal(rows.length,7);assert.equal(rows[6].sale,3500);assert.equal(rows[6].purchase,1000);assert.equal(rows[6].records,3);assert.equal(rows[5].sale,-100);assert.equal(rows[0].records,0);
 });
 test('Silver layout preserves all original functional element identifiers',()=>{
  const ids=s=>[...s.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
