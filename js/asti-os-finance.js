@@ -454,7 +454,7 @@ async function load(ticket){
  await loadLedger(ticket);if(ticket!==seq)return;
  renderPreorders(all);$('#workspace').hidden=false;$('#login').hidden=true;$('#logout').hidden=false;$('#refresh').hidden=false;setStatus('Обновлено: '+new Date().toLocaleString('ru-RU')+(sessionSaved?' · Вход сохранён в этой вкладке':' · Вход не сохранён: браузер или сервер не предоставил данные сессии'));
  const guarded=(...args)=>{if(!token||ticket!==seq)throw Error('session');return request(...args)};
- if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,rows=>{if(token&&ticket===seq)renderPreorders(rows)});if(ticket!==seq)return;updatePurchaseCalc()}
+ if(window.ASTIPreorders){await window.ASTIPreorders.load(guarded,async rows=>{if(token&&ticket===seq){renderPreorders(rows);await loadLedger(ticket)}});if(ticket!==seq)return;updatePurchaseCalc()}
  if(window.ASTIStockEditor){await loadSalesHistory(ticket);if(ticket!==seq)return;await window.ASTIStockEditor.load(guarded,async(sale=false)=>{if(token&&ticket===seq){await loadStock(ticket);if(token&&ticket===seq&&sale){await loadLedger(ticket);if(ticket===seq)await loadSalesHistory(ticket)}if(token&&ticket===seq&&exportReady)renderDaily()}});}
 }
 function lock(flag){busy=flag;$('#login').querySelector('button').disabled=flag;$('#refresh').disabled=flag;$('#ledger-submit').disabled=flag;for(const id of ['#backup-json','#backup-csv','#copy-report'])$(id).disabled=flag||!exportReady}
