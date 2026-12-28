@@ -444,6 +444,6 @@ test('preorder sync migration reconciles only active orders and dashboard warns 
  assert.match(sql,/coalesce\(data->'asti_os'->>'stage',''\) not in \('closed','cancelled'\)/);
  assert.match(sql,/grant execute on function public\.asti_os_reconcile_active_preorders\(\) to authenticated/);
  assert.match(finance,/asti_os_reconcile_active_preorders/);
- assert.match(finance,/preorderFinanceSync==='ready'/);
+ assert.match(finance,/preorderFinanceSync==='ready'/);\n assert.match(finance,/rpc-error/);
  assert.match(workspace,/Синхронизация предзаказов не установлена/);
 });
