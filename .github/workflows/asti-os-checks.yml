@@ -1,7 +1,7 @@
 name: ASTI OS checks
 on:
   push:
-    branches: [asti-os-preview]
+    branches: [asti-os-preview, asti-os-finance-sync]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
         run: |
           node --check js/asti-os-stock.js
           node --check js/asti-os-finance.js
+          node --check js/asti-os-preorders.js
           node --check js/common.js
           node --check scripts/asti-os-monitor.cjs
       - name: Run offline tests
