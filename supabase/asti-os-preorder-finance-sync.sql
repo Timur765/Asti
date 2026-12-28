@@ -1,15 +1,19 @@
--- ASTI OS: synchronize manually managed ASTI OS preorder payments and issue costs.
+-- ASTI OS: preorder payments affect cash; issued orders affect revenue and profit.
 -- Apply only after the matching frontend version is deployed and the active VPS copy is verified.
 
 create table if not exists public.asti_os_preorder_finance_events (
  event_key text primary key,
  order_id text not null,
- event_type text not null check (event_type in ('receipt','cogs')),
+ event_type text not null check (event_type in ('receipt','sale','cogs')),
  amount_minor bigint not null check (amount_minor between 1 and 100000000000),
  ledger_id uuid not null unique,
  created_by uuid not null default auth.uid(),
  created_at timestamptz not null default now()
 );
+
+alter table public.asti_os_ledger drop constraint if exists asti_os_ledger_kind_check;
+alter table public.asti_os_ledger add constraint asti_os_ledger_kind_check
+ check (kind = any (array['contribution','repayment','purchase','shipping','sale','preorder_receipt','preorder_sale','cogs','expense']::text[]));
 
 create index if not exists asti_os_preorder_finance_order_idx
  on public.asti_os_preorder_finance_events(order_id, created_at desc);
@@ -82,7 +86,7 @@ begin
 
   if entry_id is not null then
    insert into public.asti_os_ledger(id,day,kind,amount_minor,note)
-   values(entry_id,(now() at time zone 'Europe/Moscow')::date,'sale',delta,
+   values(entry_id,(now() at time zone 'Europe/Moscow')::date,'preorder_receipt',delta,
     left('Предзаказ ASTI OS №'||order_label||' · получена оплата',300));
   end if;
  end if;
@@ -120,9 +124,23 @@ begin
 
    if entry_id is not null then
     insert into public.asti_os_ledger(id,day,kind,amount_minor,note)
-    values(entry_id,(now() at time zone 'Europe/Moscow')::date,'sale',delta,
+    values(entry_id,(now() at time zone 'Europe/Moscow')::date,'preorder_receipt',delta,
      left('Предзаказ ASTI OS №'||order_label||' · синхронизация ранее полученной оплаты',300));
    end if;
+  end if;
+
+  -- Recognize the full order revenue only when the customer receives the order.
+  event_key:=new.id||':sale';
+  entry_id:=gen_random_uuid();
+  insert into public.asti_os_preorder_finance_events(event_key,order_id,event_type,amount_minor,ledger_id)
+  values(event_key,new.id,'sale',order_total,entry_id)
+  on conflict(event_key) do nothing
+  returning ledger_id into entry_id;
+
+  if entry_id is not null then
+   insert into public.asti_os_ledger(id,day,kind,amount_minor,note)
+   values(entry_id,(now() at time zone 'Europe/Moscow')::date,'preorder_sale',order_total,
+    left('Выручка по выданному предзаказу ASTI OS №'||order_label,300));
   end if;
 
   cost:=nullif(new.data->'asti_os'->>'cost_minor','')::bigint;
